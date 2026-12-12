@@ -113,15 +113,38 @@ function aimCard() {
   return `<section class="card list"><h2 class="h">1号艇以外が狙えるレース(${L.length}件)</h2>${timeList(L, row, 12)}
     <p class="note">モデルの1着確率で絞っています。「強」=他の艇の確率40%以上かつ1号艇40%未満、「有力」=1号艇30%未満かつ他の艇35%以上。補正に使っていない期間では、「強」で狙った艇が約50%、「有力」で約45%の割合で1着になりました(「強」は全体の約4.5%、「有力」は約6%のレース)。当たりやすさの話で、収支やオッズは測っていません。購入を勧めるものではありません。</p></section>`;
 }
-function rankCard(r) {
-  const x = r.rk; if (!x) return '';
+// ---- 展示後の着順予想(朝の1着確率を、展示タイム・風速・波高で補正する。計算はこの画面の中だけ)
+// 係数は 2025/9〜11 の約1.2万レースで推定し、2025/12〜2026/12 の約5.6万レースで確かめた
+const EXC = { base: 0.9842, t1: -2.6057, t: -4.898, wind: -0.0553, wave: -0.0165, in1: 0.1847 };
+function exRank(r, ex) {
+  const x = r.rk, mean = ex.tn.reduce((a, b) => a + b, 0) / 6;
+  const u = x.w.map((p, i) => {
+    const t = Math.max(-0.25, Math.min(0.25, ex.tn[i] - mean));
+    return EXC.base * Math.log(Math.max(p, 1e-4)) + (i ? EXC.t * t : EXC.t1 * t + EXC.wind * ex.wind + EXC.wave * Math.min(ex.wave, 20) + EXC.in1);
+  });
+  const e = u.map(Math.exp), s = e.reduce((a, b) => a + b, 0), w = e.map(v => v / s);
+  let best = -1, tri = null;   // 3連単・2連単・3連複の選び方は朝の予想と同じ
+  for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) for (let c = 0; c < 6; c++) {
+    if (a === b || b === c || a === c) continue;
+    const p = w[a] * w[b] / Math.max(1 - w[a], 1e-6) * w[c] / Math.max(1 - w[a] - w[b], 1e-6);
+    if (p > best) { best = p; tri = [a + 1, b + 1, c + 1]; }
+  }
+  const f = w.indexOf(Math.max(...w)), s2 = x.p2.reduce((a, b) => a + b, 0);
+  const m2 = w.map((v, i) => i === f ? -1 : Math.max(x.p2[i] / s2 * 2 - v, 0));
+  return { w, tri, ex: [f + 1, m2.indexOf(Math.max(...m2)) + 1], trio: tri.slice().sort((a, b) => a - b) };
+}
+function rankCard(r, ex) {
+  const m = r.rk; if (!m) return '';
+  const x = ex ? exRank(r, ex) : m;
   const bs = r.boats.slice().sort((a, b) => a.boat - b.boat), t = aimTier(r);
-  const bars = bs.map((b, i) => `<div class="row" style="gap:8px;margin:5px 0">${bt(b.boat)}<div class="col" style="flex:1"><div class="row sp"><span>${esc(b.name)}</span><b>${Math.round(x.w[i] * 100)}%</b></div>
+  const bars = bs.map((b, i) => `<div class="row" style="gap:8px;margin:5px 0">${bt(b.boat)}<div class="col" style="flex:1"><div class="row sp"><span>${esc(b.name)}</span><b>${ex ? `<span class="mut">朝 ${Math.round(m.w[i] * 100)}% → </span>` : ''}${Math.round(x.w[i] * 100)}%</b></div>
       <div style="height:8px;border-radius:4px;background:var(--line)"><i style="display:block;height:100%;width:${(x.w[i] * 100).toFixed(1)}%;background:var(--acc);border-radius:4px"></i></div></div></div>`).join('');
-  return `<section class="card"><h2 class="h">着順予想(朝の状態)</h2>
+  return `<section class="card"><h2 class="h">着順予想(${ex ? '展示後' : '朝の状態'})</h2>
+    ${ex === false ? '<p class="tag-note">展示タイムが6艇ぶんそろっていないため、着順予想は朝のままです。</p>' : ''}
     <div class="mut">1着になる確率</div>${bars}
     <div class="row" style="gap:14px;flex-wrap:wrap;margin-top:8px"><div><div class="mut">3連単(最有力)</div><b>${x.tri.join('-')}</b></div><div><div class="mut">2連単</div><b>${x.ex.join('-')}</b></div><div><div class="mut">3連複</div><b>${x.trio.join('=')}</b></div></div>
-    ${t ? `<p style="margin-top:8px"><span class="chip">${AIM[t]}</span> 1号艇以外が狙えるレースです(${bt(x.pa)} ${Math.round(x.qa * 100)}%)</p>` : ''}
+    ${t ? `<p style="margin-top:8px"><span class="chip">${AIM[t]}</span> ${ex ? '朝の時点では、' : ''}1号艇以外が狙えるレースです(${bt(m.pa)} ${Math.round(m.qa * 100)}%)</p>` : ''}
+    ${ex ? '<p class="note">朝の1着確率を、入力した展示タイム・風速・波高で補正しました。2025/12〜2026/12の約5.6万レースの検証では、確率のずれは小さくなりましたが、1着の的中率は57.2%→57.4%で、ほとんど変わりません。進入は枠なりと仮定しています。</p>' : ''}
     <p class="note">選手の実力・モーター・STの差・決まり手の確率から、3年分のデータで作りました。2025/12〜2026/12の約5.6万レースで確かめた的中率は、1着57%・2連単23%・3連複24%・3連単9%です(1号艇を毎回選ぶ基準は55%・19%・18%・7%)。1着確率が65%以上の艇は約75%で1着になりました。収支やオッズは測っていません。購入を勧めるものではありません。</p>
     ${bs.some(b => b.fk) ? `<p class="note">F持ちの艇がいます(${bs.filter(b => b.fk).map(b => `${b.boat}号艇 F${b.fk}`).join('・')})。この着順予想には F持ちを反映していません。</p>` : ''}</section>`;
 }
@@ -225,7 +248,7 @@ function bindRace() {
     const P0 = r.P0 || r.P;   // アニメは補正前の確率を使い、F持ちは ST の遅れとして反映する(二重に効かせない)
     const P = ['逃げ', '差し', 'まくり', 'まくり差し', '抜き・恵まれ'].map(k => (P0 && P0[k]) || 0);
     const race = { P, b: r.boats.map(b => [b.boat, b.name, b.st ? b.st.avg : 0.16, (b.p || [0, 0, 0, 0]).map(x => x || 0), b.motor_2 || 33, b.grade, b.fk || 0]) };
-    (window.__W ? Promise.resolve(window.__W) : fetch('weather.json').then(x => x.json()).catch(() => null)).then(W => { window.__W = W; if (root.isConnected) SIMVIEW.mount(root, race, r.venue, W); });
+    (window.__W ? Promise.resolve(window.__W) : fetch('weather.json').then(x => x.json()).catch(() => null)).then(W => { window.__W = W; if (root.isConnected) SIMVIEW.mount(root, race, r.venue, W, ex => { const el = $('#rk'); if (el) el.innerHTML = rankCard(r, ex); }); });
   }
   const btn = $('#slitgo');
   if (btn) btn.onclick = () => { const m = location.hash.replace(/^#\/?/, '').split('/'); const r = D.today.races.find(x => x.venue === m[1] && x.race === +m[2]); const box = $('#slitbox'); if (r && box) { box.innerHTML = ''; void box.offsetWidth; box.innerHTML = slitSvg(r); } };
@@ -263,7 +286,7 @@ function pageRace(v, n) {
     ${notes}
     ${vfNote(r)}
     <p class="note">${esc(b1.name)}(1号艇)の逃げ指数は ${b1.idx[0] == null ? '-' : Math.round(b1.idx[0])}(平均=100、${b1.n}走)。${threat ? `外側で最も警戒は ${threat.b.boat}号艇 ${esc(threat.b.name)} の「${KN[threat.k]}」(指数 ${threat.b.idx[threat.k] == null ? '-' : Math.round(threat.b.idx[threat.k])})。` : ''}</p></section>
-  ${rankCard(r)}
+  <div id="rk">${rankCard(r)}</div>
   ${slitCard(r)}
   <section class="card"><h2 class="h">1マーク展開シミュレーション(イメージ)</h2><div id="simroot" class="mut">読み込み中…</div></section>
   <section class="card list"><h2 class="h">出走表と指数(平均=100、150以上が得意)</h2>${rows}</section>
