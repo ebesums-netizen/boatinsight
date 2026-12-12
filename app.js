@@ -96,8 +96,11 @@ const byTime = (a, b) => a.deadline.localeCompare(b.deadline) || a.venue.localeC
 const more = (label, list, row) => list.length ? `<details><summary class="mut" style="cursor:pointer;padding:10px 0">${label}(${list.length}件)</summary>${list.map(row).join('')}</details>` : '';
 function timeList(list, row, max) {
   const s = list.slice().sort(byTime), open = s.filter(r => !closed(r)), done = s.filter(closed);
-  return (open.slice(0, max).map(row).join('') || `<p class="mut">${s.length ? 'これから締切のレースはありません' : '該当なし'}</p>`)
-    + more('このあとのレースを表示', open.slice(max), row) + more('締切済みを表示', done, row);
+  if (!open.length) {   // 締切がすべて過ぎたら、折りたたまずに直近のぶんを出す
+    if (!done.length) return '<p class="mut">該当なし</p>';
+    return '<p class="mut">締切はすべて終了しました(終了したレースを表示しています)</p>' + done.slice(-max).map(row).join('') + more('それより前のレースを表示', done.slice(0, -max), row);
+  }
+  return open.slice(0, max).map(row).join('') + more('このあとのレースを表示', open.slice(max), row) + more('締切済みを表示', done, row);
 }
 // ---- 着順予想(朝の状態)と、1号艇以外が狙えるレース
 const aimTier = r => { const x = r.rk; if (!x) return 0; if (x.qa >= 0.40 && x.q1 < 0.40) return 2; if (x.q1 < 0.30 && x.qa >= 0.35) return 1; return 0; };
@@ -271,6 +274,12 @@ function pageRace(v, n) {
   ${foot()}`;
 }
 
+// ---- 期間の切り替え(表示用。予想の計算は3年のまま)
+let PER = '';   // ''=3年, 'y'=1年, 'h'=半年
+const perInfo = () => PER && D.rankings._p ? D.rankings._p[PER] : null;
+const perTabs = () => D.rankings._p ? `<div class="tabs per">${[['', '3年'], ['y', '1年'], ['h', '半年']].map(([k, l]) => `<button type="button" class="${k === PER ? 'on' : ''}" data-p="${k}">${l}</button>`).join('')}</div>` : '';
+const perNote = () => { const x = perInfo(); return x ? `<p class="note">${ymd(x.from)}〜${ymd(x.to)} の成績です。走数が少ないので指数は平均に寄りやすく、ぶれも大きくなります。過去の検証では、決まり手の予測は3年が最も当たりました。そのためレースの予測は3年のままです。</p>` : ''; };
+
 // ---- Racers
 function pageRacers(q) {
   const s = q.get('q') || '';
@@ -291,20 +300,22 @@ const totalN = r => Object.values(r.c).reduce((a, x) => a + x[0], 0);
 function pageRacer(id) {
   const r = D.racers[id];
   if (!r) return '<p class="pad">選手が見つかりません。</p>';
+  const info = perInfo(), C = info ? (r[PER] || {}) : r.c, min = info ? info.min : 50;
   const best = [];
-  Object.entries(r.c).forEach(([c, x]) => { if (x[0] >= 50) KN.forEach((k, i) => { if (x[8 + i] != null && x[8 + i] >= 130 && (c !== '1' ? i > 0 : i === 0)) best.push([c, k, x[8 + i], x[1 + i], x[0]]); }); });
+  Object.entries(C).forEach(([c, x]) => { if (x[0] >= min) KN.forEach((k, i) => { if (x[8 + i] != null && x[8 + i] >= 130 && (c !== '1' ? i > 0 : i === 0)) best.push([c, k, x[8 + i], x[1 + i], x[0]]); }); });
   best.sort((a, b) => b[2] - a[2]);
   const rows = [1, 2, 3, 4, 5, 6].map(c => {
-    const x = r.c[c]; if (!x) return `<tr><td>${bt(c)}</td><td colspan="6" class="mut" style="text-align:left">実績なし</td></tr>`;
+    const x = C[c]; if (!x) return `<tr><td>${bt(c)}</td><td colspan="6" class="mut" style="text-align:left">実績なし</td></tr>`;
     const cells = KN.map((k, i) => `<td>${idx(x[8 + i])}<div class="mut m" style="font-size:0.75rem">${x[1 + i]}回</div></td>`).join('');
     return `<tr><td>${bt(c)}</td><td class="m">${x[0]}</td><td class="m">${pct(x[5] / x[0], 0)}</td>${cells}</tr>`;
   }).join('');
   return `
-  <div class="row sp"><div><h1>${esc(r.n)}</h1><div class="mut">登録番号 ${id}・直近3年 ${totalN(r)}走</div></div><a class="chip" href="#/racers">検索</a></div>
-  <section class="card"><h2 class="h">得意な形(指数130以上・50走以上)</h2>
+  <div class="row sp"><div><h1>${esc(r.n)}</h1><div class="mut">登録番号 ${id}・${info ? (PER === 'y' ? '直近約1年' : '直近約半年') : '直近3年'} ${totalN({ c: C })}走</div></div><a class="chip" href="#/racers">検索</a></div>
+  ${perTabs()}${perNote()}
+  <section class="card"><h2 class="h">得意な形(指数130以上・${min}走以上)</h2>
     ${best.slice(0, 6).map(b => `<div class="row sp"><div>${bt(+b[0])} <b>${b[0]}コース ${esc(b[1])}</b> <span class="mut">${b[3]}回/${b[4]}走</span></div>${idx(b[2])}</div>`).join('') || '<p class="mut">該当なし(平均的、またはデータ不足)</p>'}</section>
-  ${r.c['1'] && r.c['1'].length > 15 ? `<section class="card"><h2 class="h">1コースで負けるとき(被りやすさ。高いほど負けやすい)</h2>
-    <div class="row" style="justify-content:space-around">${['差され', 'まくられ', 'まくられ差され'].map((k, i) => `<div style="text-align:center"><div class="mut">${k}</div>${vic(r.c['1'][15 + i])}<div class="mut m" style="font-size:0.75rem">${r.c['1'][12 + i]}回/${r.c['1'][0]}走(${pct(r.c['1'][12 + i] / r.c['1'][0], 1)})</div></div>`).join('')}</div>
+  ${C['1'] && C['1'].length > 15 ? `<section class="card"><h2 class="h">1コースで負けるとき(被りやすさ。高いほど負けやすい)</h2>
+    <div class="row" style="justify-content:space-around">${['差され', 'まくられ', 'まくられ差され'].map((k, i) => `<div style="text-align:center"><div class="mut">${k}</div>${vic(C['1'][15 + i])}<div class="mut m" style="font-size:0.75rem">${C['1'][12 + i]}回/${C['1'][0]}走(${pct(C['1'][12 + i] / C['1'][0], 1)})</div></div>`).join('')}</div>
     <p class="note">1コースの艇が、相手の差し・まくり・まくり差しで1着を取られた回数です(指数100=同じ場の平均)。外から「まくり」が得意な艇が来て、1号艇が「まくられ」やすいと、まくりが決まる割合が上がります。</p></section>` : ''}
   <section class="card"><h2 class="h">コース別の指数(下の小さい数字=その決まり手で1着になった回数)</h2><div class="scroll"><table>
     <tr><th>コース</th><th>走</th><th>1着</th><th>逃げ</th><th>差し</th><th>まくり</th><th>まくり差し</th></tr>${rows}</table></div>
@@ -316,14 +327,15 @@ function pageRacer(id) {
 function pageRank(q) {
   const k = q.get('k') || '差し';
   const lab = { '差し': '差し職人', 'まくり': 'まくり屋', 'まくり差し': 'まくり差し巧者', '逃げ': 'イン逃げ巧者', '差され': '差されやすい', 'まくられ': 'まくられやすい', 'まくられ差': 'まくられ差されやすい' };
-  const list = D.rankings[k] || [];
+  const info = perInfo(), list = (info ? D.rankings['_' + PER][k] : D.rankings[k]) || [];
   return `<h1>指数ランキング</h1>
+  ${perTabs()}${perNote()}
   <div class="tabs">${Object.keys(lab).map(x => `<button class="${x === k ? 'on' : ''}" data-k="${x}">${lab[x]}</button>`).join('')}</div>
-  <section class="card list"><h2 class="h">${lab[k]} 上位50(50走以上・そのコースで3%以上起きる決まり手のみ)</h2>
+  <section class="card list"><h2 class="h">${lab[k]} 上位50(${info ? info.min : 50}走以上・そのコースで3%以上起きる決まり手のみ)</h2>
   ${list.map((r, i) => `<a class="item" href="#/racer/${r[0]}"><span class="mut m" style="width:22px">${i + 1}</span><div class="col"><div style="font-weight:700">${esc(r[1])}</div>
     <div class="mut">${bt(r[2])} ${r[3]}走${r[4]}回(${pct(r[4] / r[3])}・平均 ${pct(r[6])})</div></div>${['差され', 'まくられ', 'まくられ差'].includes(k) ? vic(r[5]) : idx(r[5])}</a>`).join('')}</section>${foot()}`;
 }
-function bindRank() { document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { location.hash = '#/rank?k=' + encodeURIComponent(b.dataset.k); }); }
+function bindRank() { document.querySelectorAll('.tabs:not(.per) button').forEach(b => b.onclick = () => { location.hash = '#/rank?k=' + encodeURIComponent(b.dataset.k); }); }
 
 // ---- Venues
 function pageVenues() {
@@ -376,6 +388,7 @@ function route() {
   } catch (e) { html = `<p class="pad">表示エラー: ${esc(e.message)}</p>`; console.error(e); }
   $('#app').innerHTML = html;
   if (bind) bind();
+  document.querySelectorAll('.per button').forEach(b => b.onclick = () => { PER = b.dataset.p; route(); });
   document.querySelectorAll('#nav a').forEach(x => x.classList.toggle('on', x.dataset.k === (['race'].includes(p) ? 'races' : ['racer'].includes(p) ? 'racers' : p || '')));
   window.scrollTo(0, 0);
 }
