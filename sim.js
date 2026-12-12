@@ -18,7 +18,10 @@ const SIM = (() => {
     const arc1 = P.length - 1; for (let i = 1; i <= 260; i++) { P.push([-0.5 * i, -r1]); R.push(99); }
     return { P, R, arc0, arc1 };
   }
-  function sampleST(race, rng) { return race.b.map((b, i) => clamp(b[2] + STM.off[i] + gauss(rng) * STM.sd, 0.0, 0.3)); }
+  // F持ち(b[6]=今期のF本数)の STの遅れ(秒)。同じ選手・同じコースのF無しのときとの差を3年分で測った値(行=1本・2本以上、列=進入コース)
+  const FLATE = [[0.013, 0.014, 0.014, 0.019, 0.019, 0.019], [0.031, 0.039, 0.039, 0.065, 0.065, 0.065]];
+  const flate = (i, f) => f > 0 ? FLATE[Math.min(f, 2) - 1][i] : 0;
+  function sampleST(race, rng) { return race.b.map((b, i) => clamp(b[2] + STM.off[i] + flate(i, b[6]) + gauss(rng) * STM.sd, 0.0, 0.3)); }
   function weights(race, sts, ratio) {                            // 実際のSTの差・モーターから、各艇・各決まり手の確率(3年分のデータから出した係数)
     const out = [], B = race.b, mzOf = i => clamp((B[i][4] - 33) / 12, -2, 2);
     { const c = STM.c[0], m = STM.mu[0], lead1 = (sts[0] - (sts[1] + sts[2] + sts[3]) / 3) * 100;
@@ -150,6 +153,6 @@ const SIM = (() => {
     }
     const s = P.reduce((a, b) => a + b, 0); return P.map(p => p / s);
   }
-  return { run, scenario, many, mulberry, laneY, adjust, XS, weights, sampleST, calib, calib2 };
+  return { flate, run, scenario, many, mulberry, laneY, adjust, XS, weights, sampleST, calib, calib2 };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, STM, RP, CAL };

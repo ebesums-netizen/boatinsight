@@ -91,15 +91,23 @@ function raceRow(r) {
 }
 
 // ---- Home
+// これから締切のレースを締切順に先に出し、残りと締切済みは折りたたむ
+const byTime = (a, b) => a.deadline.localeCompare(b.deadline) || a.venue.localeCompare(b.venue);
+const more = (label, list, row) => list.length ? `<details><summary class="mut" style="cursor:pointer;padding:10px 0">${label}(${list.length}件)</summary>${list.map(row).join('')}</details>` : '';
+function timeList(list, row, max) {
+  const s = list.slice().sort(byTime), open = s.filter(r => !closed(r)), done = s.filter(closed);
+  return (open.slice(0, max).map(row).join('') || `<p class="mut">${s.length ? 'これから締切のレースはありません' : '該当なし'}</p>`)
+    + more('このあとのレースを表示', open.slice(max), row) + more('締切済みを表示', done, row);
+}
 // ---- 着順予想(朝の状態)と、1号艇以外が狙えるレース
 const aimTier = r => { const x = r.rk; if (!x) return 0; if (x.qa >= 0.40 && x.q1 < 0.40) return 2; if (x.q1 < 0.30 && x.qa >= 0.35) return 1; return 0; };
 const AIM = ['', '有力', '強'];
 function aimCard() {
   if (!D.today.races.some(r => r.rk)) return '';
-  const L = D.today.races.filter(aimTier).sort((a, b) => b.rk.qa - a.rk.qa);
-  const rows = L.map(r => `<a class="item" href="#/race/${r.venue}/${r.race}"><div class="col"><div style="font-weight:700">${esc(r.venue_name)} ${r.race}R <span class="mut">${esc(r.deadline)}</span> <span class="chip">${AIM[aimTier(r)]}</span></div>
-      <div class="mut">狙い: ${bt(r.rk.pa)} ${Math.round(r.rk.qa * 100)}% ・ 1号艇 ${Math.round(r.rk.q1 * 100)}%</div></div><span class="big" style="font-size:1.3rem">${Math.round(r.rk.qa * 100)}%</span></a>`).join('');
-  return `<section class="card list"><h2 class="h">1号艇以外が狙えるレース(${L.length}件)</h2>${rows || '<p class="mut">該当なし</p>'}
+  const L = D.today.races.filter(aimTier);
+  const row = r => `<a class="item" href="#/race/${r.venue}/${r.race}"><div class="col"><div style="font-weight:700">${esc(r.venue_name)} ${r.race}R <span class="mut">${esc(r.deadline)}${closed(r) ? ' 締切済' : ''}</span> <span class="chip">${AIM[aimTier(r)]}</span></div>
+      <div class="mut">狙い: ${bt(r.rk.pa)} ${Math.round(r.rk.qa * 100)}% ・ 1号艇 ${Math.round(r.rk.q1 * 100)}%</div></div><span class="big" style="font-size:1.3rem">${Math.round(r.rk.qa * 100)}%</span></a>`;
+  return `<section class="card list"><h2 class="h">1号艇以外が狙えるレース(${L.length}件)</h2>${timeList(L, row, 12)}
     <p class="note">モデルの1着確率で絞っています。「強」=他の艇の確率40%以上かつ1号艇40%未満、「有力」=1号艇30%未満かつ他の艇35%以上。補正に使っていない期間では、「強」で狙った艇が約50%、「有力」で約45%の割合で1着になりました(「強」は全体の約4.5%、「有力」は約6%のレース)。当たりやすさの話で、収支やオッズは測っていません。購入を勧めるものではありません。</p></section>`;
 }
 function rankCard(r) {
@@ -111,7 +119,8 @@ function rankCard(r) {
     <div class="mut">1着になる確率</div>${bars}
     <div class="row" style="gap:14px;flex-wrap:wrap;margin-top:8px"><div><div class="mut">3連単(最有力)</div><b>${x.tri.join('-')}</b></div><div><div class="mut">2連単</div><b>${x.ex.join('-')}</b></div><div><div class="mut">3連複</div><b>${x.trio.join('=')}</b></div></div>
     ${t ? `<p style="margin-top:8px"><span class="chip">${AIM[t]}</span> 1号艇以外が狙えるレースです(${bt(x.pa)} ${Math.round(x.qa * 100)}%)</p>` : ''}
-    <p class="note">選手の実力・モーター・STの差・決まり手の確率から、3年分のデータで作りました。2025/12〜2026/12の約5.6万レースで確かめた的中率は、1着57%・2連単23%・3連複24%・3連単9%です(1号艇を毎回選ぶ基準は55%・19%・18%・7%)。1着確率が65%以上の艇は約75%で1着になりました。収支やオッズは測っていません。購入を勧めるものではありません。</p></section>`;
+    <p class="note">選手の実力・モーター・STの差・決まり手の確率から、3年分のデータで作りました。2025/12〜2026/12の約5.6万レースで確かめた的中率は、1着57%・2連単23%・3連複24%・3連単9%です(1号艇を毎回選ぶ基準は55%・19%・18%・7%)。1着確率が65%以上の艇は約75%で1着になりました。収支やオッズは測っていません。購入を勧めるものではありません。</p>
+    ${bs.some(b => b.fk) ? `<p class="note">F持ちの艇がいます(${bs.filter(b => b.fk).map(b => `${b.boat}号艇 F${b.fk}`).join('・')})。この着順予想には F持ちを反映していません。</p>` : ''}</section>`;
 }
 
 function pageHome() {
@@ -130,8 +139,8 @@ function pageHome() {
   return `
   <div><h1>${ymd(T.date)} の注目レース</h1><div class="mut">全${T.races.length}レースを評価・特徴のあるレース ${tagged.length}件</div></div>
   <section class="card list"><h2 class="h">特徴のあるレース(タップすると展開予測と6艇の指数を表示)</h2>
-    ${tagged.sort((a, b) => a.deadline.localeCompare(b.deadline)).slice(0, 12).map(raceRow).join('') || '<p class="mut">該当なし</p>'}
-    ${tagged.length > 12 ? '<a class="mut" href="#/races">すべてのレースを見る →</a>' : ''}</section>
+    ${timeList(tagged, raceRow, 12)}
+    <a class="mut" href="#/races">すべてのレースを見る →</a></section>
   ${aimCard()}
   <section class="card"><h2 class="h">直近30日のタグ別実績(検証)</h2>
     <div class="scroll"><table><tr><th>タグ</th><th>レース数</th><th>実績</th><th>全体平均</th></tr>${recRows}</table></div>
@@ -184,7 +193,7 @@ function slitSvg(r) {
     g += `<text x="14" y="${cy + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="#E6EAF2">${b.boat}</text>`;
     g += `<line x1="${X0}" y1="${cy + RH / 2 - 1}" x2="${X1}" y2="${cy + RH / 2 - 1}" stroke="#16202F" stroke-width="1"/>`;
     if (!b.st) { g += `<text x="${X0 + 8}" y="${cy + 3}" font-size="10" fill="#9AA4B8">STデータなし(出走が少ない)</text>`; return; }
-    const tp = x(b.st.avg);
+    const tp = x(b.st.avg + (typeof SIM !== 'undefined' ? SIM.flate(i, b.fk) : 0));   // F持ちは遅れのぶん下げる
     g += `<g class="slitbo" style="animation-delay:${i * 0.06}s">
       <rect x="${(tp - 70).toFixed(1)}" y="${cy - 5}" width="46" height="10" fill="url(#tr)"/>
       <polygon points="${(tp - 24).toFixed(1)},${cy - 8} ${(tp - 5).toFixed(1)},${cy - 8} ${tp.toFixed(1)},${cy} ${(tp - 5).toFixed(1)},${cy + 8} ${(tp - 24).toFixed(1)},${cy + 8}" fill="${fill}"${b.boat === 2 ? ' stroke="#9AA4B8"' : ''}/>
@@ -201,17 +210,18 @@ function slitSvg(r) {
 function slitCard(r) {
   if (!r.boats.some(b => b.st)) return '';
   const list = r.boats.map(b => !b.st ? '' : `<div class="row" style="gap:8px">${bt(b.boat)}<div class="col"><div style="font-weight:700">${esc(b.name)}</div>
-      <div class="mut">平均 ${fst(b.st.avg)}(通算 ${fst(b.st.all)}・直近30走 ${fst(b.st.r30)})・F ${b.st.f}回${b.st.meet && b.st.meet.length ? '・今節 ' + b.st.meet.map(m => m[4] === 1 ? 'F' : m[4] === 2 ? 'L' : fst(m[3] / 100)).join(' ') : ''}</div></div></div>`).join('');
+      <div class="mut">平均 ${fst(b.st.avg)}(通算 ${fst(b.st.all)}・直近30走 ${fst(b.st.r30)})・${b.fk == null ? '' : b.fk ? `<b>今期F${b.fk}</b>・` : '今期Fなし・'}3年通算F ${b.st.f}回${b.st.meet && b.st.meet.length ? '・今節 ' + b.st.meet.map(m => m[4] === 1 ? 'F' : m[4] === 2 ? 'L' : fst(m[3] / 100)).join(' ') : ''}</div></div></div>`).join('');
   return `<section class="card"><div class="row sp"><h2 class="h">スリット(STの傾向)</h2><button class="chip" id="slitgo" type="button">もう一度見る</button></div>
     <div id="slitbox" class="slit">${slitSvg(r)}</div>
-    <p class="note">艇の位置=通算の平均STと直近30走の平均を半分ずつ混ぜた値。下の点=今節(同じ場の直近6日)の本番ST、Fは右端。進入は枠なりと仮定しています。予想ではなく、各選手のST傾向を並べた図です。</p>
+    <p class="note">艇の位置=通算の平均STと直近30走の平均を半分ずつ混ぜた値。下の点=今節(同じ場の直近6日)の本番ST、Fは右端。今期F持ちの艇は、過去の平均的な遅れ(F1で約0.02秒、F2で約0.05秒)だけ下げています。進入は枠なりと仮定しています。予想ではなく、各選手のST傾向を並べた図です。</p>
     <div class="col" style="gap:8px">${list}</div></section>`;
 }
 function bindRace() {
   const root = $('#simroot'), m = location.hash.replace(/^#\/?/, '').split('/'), r = D.today.races.find(x => x.venue === m[1] && x.race === +m[2]);
   if (root && r && typeof SIMVIEW !== 'undefined') {
-    const P = ['逃げ', '差し', 'まくり', 'まくり差し', '抜き・恵まれ'].map(k => (r.P && r.P[k]) || 0);
-    const race = { P, b: r.boats.map(b => [b.boat, b.name, b.st ? b.st.avg : 0.16, (b.p || [0, 0, 0, 0]).map(x => x || 0), b.motor_2 || 33, b.grade]) };
+    const P0 = r.P0 || r.P;   // アニメは補正前の確率を使い、F持ちは ST の遅れとして反映する(二重に効かせない)
+    const P = ['逃げ', '差し', 'まくり', 'まくり差し', '抜き・恵まれ'].map(k => (P0 && P0[k]) || 0);
+    const race = { P, b: r.boats.map(b => [b.boat, b.name, b.st ? b.st.avg : 0.16, (b.p || [0, 0, 0, 0]).map(x => x || 0), b.motor_2 || 33, b.grade, b.fk || 0]) };
     (window.__W ? Promise.resolve(window.__W) : fetch('weather.json').then(x => x.json()).catch(() => null)).then(W => { window.__W = W; if (root.isConnected) SIMVIEW.mount(root, race, r.venue, W); });
   }
   const btn = $('#slitgo');
@@ -235,7 +245,7 @@ function pageRace(v, n) {
   const rows = r.boats.map(b => {
     const main = b.boat === 1 ? `<div style="text-align:right"><div class="mut" style="font-size:0.75rem">逃げ</div>${idx(b.idx[0])}</div>${(b.vic || []).map((v, i) => `<div style="text-align:right;min-width:34px"><div class="mut" style="font-size:0.75rem">${['差され', 'まくられ', 'まくS被'][i]}</div>${vic(v)}</div>`).join('')}`
       : [1, 2, 3].map(i => `<div style="text-align:right;min-width:34px"><div class="mut" style="font-size:0.75rem">${['', '差', 'ま', 'まS'][i]}</div>${idx(b.idx[i])}</div>`).join('');
-    return `<a class="item" href="#/racer/${b.regno}">${bt(b.boat)}<div class="col"><div style="font-weight:700">${esc(b.name)} <span class="chip">${esc(b.grade)}</span></div>
+    return `<a class="item" href="#/racer/${b.regno}">${bt(b.boat)}<div class="col"><div style="font-weight:700">${esc(b.name)} <span class="chip">${esc(b.grade)}</span>${b.fk ? ` <span class="chip r">F${b.fk}</span>` : ''}</div>
       <div class="mut">${b.n ? b.n + '走' : '実績なし'}${b.n && b.n < 20 ? '(データ少)' : ''}・全国 ${b.nat_win.toFixed(2)}・当地 ${b.loc_win.toFixed(2)}・モーター ${b.motor_2.toFixed(0)}%</div></div>
       <div class="row" style="gap:8px">${main}</div></a>`;
   }).join('');
@@ -246,6 +256,7 @@ function pageRace(v, n) {
   <section class="card"><h2 class="h">展開の予測</h2>
     <div class="row sp"><div class="big" style="font-size:2.12rem">${pct(P['逃げ'], 0)}</div><div class="mut" style="text-align:right">1号艇の逃げ予測<br>場の平均 ${pct(vc ? vc[1] : null, 0)}・全場 ${pct(cc[0], 0)}</div></div>
     <div class="bar" style="height:12px">${bars}</div><div class="legend">${legend}</div>
+    ${r.P0 ? `<p class="note">1号艇が今期F${b1.fk}のため、逃げの予測を ${pct(r.P0['逃げ'], 0)} から ${pct(P['逃げ'], 0)} に下げています。下のシミュレーションの「データ」の欄は補正前の値で、F持ちは ST の遅れとして反映しています。</p>` : ''}
     ${notes}
     ${vfNote(r)}
     <p class="note">${esc(b1.name)}(1号艇)の逃げ指数は ${b1.idx[0] == null ? '-' : Math.round(b1.idx[0])}(平均=100、${b1.n}走)。${threat ? `外側で最も警戒は ${threat.b.boat}号艇 ${esc(threat.b.name)} の「${KN[threat.k]}」(指数 ${threat.b.idx[threat.k] == null ? '-' : Math.round(threat.b.idx[threat.k])})。` : ''}</p></section>
