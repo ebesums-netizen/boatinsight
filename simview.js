@@ -39,6 +39,18 @@ const SIMVIEW = (() => {
 .sv .res{font-weight:800;min-height:1.4em;margin:2px 0}.sv .mut{color:var(--mut,#9AA4B8);font-size:.82rem}.sv .pb{display:flex;height:11px;border-radius:6px;overflow:hidden;margin:4px 0}.sv .pb i{display:block}
 .sv details{border:1px solid var(--line,#222C3F);border-radius:10px;padding:8px 10px;margin:8px 0}.sv summary{cursor:pointer;font-weight:700}.sv .g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}.sv .g label{display:flex;flex-direction:column;font-size:.78rem;color:var(--mut,#9AA4B8);gap:3px}.sv .g input,.sv .g select{width:100%;box-sizing:border-box}
 .sv table{border-collapse:collapse;width:100%;font-size:.86rem}.sv td,.sv th{padding:4px 5px;border-bottom:1px solid var(--line,#222C3F);text-align:right}.sv th:first-child,.sv td:first-child{text-align:left}`;
+  // カメラ: 進んでいる順の上位3艇と、攻める艇が画面に収まるように追う(必要なら引く)
+  function aim(cam, run) {
+    const T = run.T(), left = b => b.path.arc1 - b.i;                 // 小さいほど先行
+    const front = run.boats.slice().sort((a, b) => left(a) - left(b)).slice(0, 3);
+    const atk = run.boats[(run.sc.k === 0 || run.sc.k === 4 ? 1 : run.sc.j) - 1];
+    if (!front.includes(atk)) front.push(atk);
+    const xs = front.map(b => b.x), ys = front.map(b => b.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const early = T < 1.2, tx = early ? -58 : (x0 + x1) / 2 + 3, ty = early ? 21 : (y0 + y1) / 2;
+    const ts = early ? 6.2 : Math.max(3.8, Math.min(7.2, 800 / (x1 - x0 + 30), 440 / (y1 - y0 + 18)));
+    cam.x += (tx - cam.x) * 0.08; cam.y += (ty - cam.y) * 0.08; cam.s += (ts - cam.s) * (ts < cam.s ? 0.08 : 0.03);
+  }
+
   function mount(root, race0, venue, W, onEx) {
     if (!document.getElementById('svcss')) { const st = document.createElement('style'); st.id = 'svcss'; st.textContent = CSS; document.head.appendChild(st); }
     let race = race0, ratio = [1, 1, 1, 1, 1], wx = null, seed = 7, rng = SIM.mulberry(seed), sc = null, run = null, last = 0, sparks = [], alive = true, cam = { x: -60, y: 20, s: 6.2 };
@@ -72,10 +84,7 @@ const SIMVIEW = (() => {
         if (run.done()) { const r = run.res(); $('.res').textContent = r.win + '号艇が先頭(' + r.lab + (r.ok ? '' : '・選ばれた展開とは別の動き') + ')  順位 ' + r.order.join('-'); }
       } else last = t;
       if (run) {                                                                                  // カメラ: 先頭の艇を追う(動きはなめらかに)
-        const lead = run.boats.slice().sort((a, b) => ((b.x - a.x) || 0))[0], T = run.T();
-        const mid = run.boats.reduce((s, b) => s + b.y, 0) / 6, early = T < 1.2;
-        const tx = early ? -58 : Math.max(-58, lead.x + 14), ty = early ? 21 : Math.max(-6, Math.min(24, (lead.y + mid) / 2)), ts = early ? 6.2 : 7.2;
-        cam.x += (tx - cam.x) * 0.06; cam.y += (ty - cam.y) * 0.05; cam.s += (ts - cam.s) * 0.03;
+        aim(cam, run);
         run.boats.forEach(b => { b.trail.push([b.x, b.y]); if (b.trail.length > 40) b.trail.shift(); if (b.hit > 0.3) sparks.push([b.x, b.y, 1]); });
         sparks = sparks.filter(s => (s[2] -= 0.04) > 0);
       }
