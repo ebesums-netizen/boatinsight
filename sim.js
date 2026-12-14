@@ -1,9 +1,9 @@
 // 1マーク展開シミュレーション v3。スタートのST(スリット)から展開を決め、その展開の軌跡を物理風に動かす。単位=m・秒。マーク=(0,0)
 const STM = {"c":[{"lead1":-0.1198,"mz":0.1188},{"d1":-0.0805,"dn":0.1478,"dmin":-0.0965,"mz":0.1358},{"d1":0.013,"dn":-0.0806,"dmin":-0.2065,"mz":0.1864},{"d1":-0.0613,"dn":-0.05,"mz":0.1261}],"mu":[{"lead1":-0.895,"mz":0.025},{"d1":1.39,"dn":0.59,"dmin":3.678,"mz":-0.023},{"d1":1.39,"dn":0.59,"dmin":3.678,"mz":-0.023},{"d1":1.39,"dn":0.59,"dmin":3.678,"mz":-0.023}],"sd":0.0583,"off":[-0.0066,0.0015,-0.0037,-0.0019,0.001,0.0103]};
-const RP = {"nige1":{"r0":4.6,"r1":4.4,"pre":0.3,"m":1.03,"sl":1},"sashi1":{"r0":10.374,"r1":9.626,"pre":0.3,"m":0.939,"sl":0.575,"xb":39.858},"sashiJ":{"r0":5.359,"r1":3.3,"pre":0.093,"m":1.237,"dx":-10,"xb":14.781,"dxj":0.074,"r0j":0.824,"r1j":0,"mj":0.004,"xbj":2.182},"makuriJ":{"r0":10.171,"r1":10.73,"pre":0.068,"m":1.547,"sl":1.011,"xb":12,"dx":12,"r0j":0.63,"r1j":0.397,"mj":0.009,"xbj":-4,"dxj":2.086},"makuri1":{"r0":4.022,"r1":3.676,"pre":0.1,"m":0.871,"sl":0.462},"mzK":{"r0":15,"r1":14.579,"pre":0.45,"m":1.5,"sl":1,"xb":27.699,"dx":5.379,"dxj":0,"r0j":2,"r1j":0,"mj":0.032,"xbj":0},"mz1":{"r0":8.615,"r1":8.955,"pre":0.3,"m":0.98,"sl":0.533,"xb":30.282},"mzJ":{"r0":4.548,"r1":3.3,"pre":0.193,"m":1.004,"dx":-2.855,"xb":9.781,"dxj":0.931,"r0j":0.581,"r1j":0,"mj":0.041,"xbj":0},"rs1":{"in":16.21,"out":22,"gap":2.813,"dx":0,"sl":0.926},"rs2":{"in":8.862,"out":19.142,"gap":3.584},"rs3":{"in":5,"out":22.242,"gap":2.824,"dx":-16,"sl":0.532}};
+const RP = {"nige1":{"r0":4.6,"r1":4.4,"pre":0.3,"m":1.03,"sl":1},"sashi1":{"r0":9.932,"r1":11.955,"pre":0.3,"m":0.995,"sl":0.63,"xb":40,"dx":3},"sashiJ":{"r0":4.713,"r1":3.416,"pre":-0.148,"m":1.213,"dx":-6,"xb":5,"dxj":-1,"r0j":1.654,"r1j":0,"mj":0.011,"xbj":2.948},"makuriJ":{"r0":10.809,"r1":10.286,"pre":0,"m":1.241,"sl":1.061,"xb":16.149,"dx":3.265,"r0j":0.508,"r1j":-0.061,"mj":0.01,"xbj":-4,"dxj":0.022},"makuri1":{"r0":5.189,"r1":3.518,"pre":0.1,"m":0.844,"sl":0.4,"dx":-3.517},"mzK":{"r0":15,"r1":14.964,"pre":0.45,"m":1.266,"sl":1,"xb":18.724,"dx":3.666,"dxj":0,"r0j":2,"r1j":0,"mj":0.08,"xbj":0},"mz1":{"r0":9.592,"r1":8.14,"pre":0.3,"m":0.98,"sl":0.505,"xb":23.858,"dx":3},"mzJ":{"r0":3.455,"r1":3.3,"pre":-0.155,"m":1.156,"dx":-5.211,"xb":5,"dxj":-0.661,"r0j":0,"r1j":0,"mj":0,"xbj":0},"rs1":{"in":14.275,"out":21.198,"gap":3.665,"dx":0,"sl":0.669},"rs2":{"in":7.836,"out":20,"gap":3.176,"dx":-6,"sl":0.602},"rs3":{"in":15.424,"out":21.24,"gap":3.584,"dx":-4.321,"sl":0.607}};
 const CAL = { lam: 1, bias: [0.139, -0.059, -0.327, -0.073, 0, 0] };   // 3年分の実際の結果に合わせた補正(lam=STとモーターの効きの倍率、bias=決まり手ごとの偏り)
 const SIM = (() => {
-  const VMAX = 21, XS = -55, RB = 1.35, LANE = 6.5, laneY = c => 5 + (c - 1) * LANE;
+  const DXT = 1.2, VMAX = 21, XS = -55, RB = 1.35, LANE = 6.5, laneY = c => 5 + (c - 1) * LANE;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), sm = u => u * u * (3 - 2 * u), ramp = x => clamp((x + 30) / 25, 0, 1);
   const gauss = r => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(6.2831853 * r());
   function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -69,7 +69,7 @@ const SIM = (() => {
     if (k === 2) { atk(j, RP.makuriJ, 2); set(1, RP.makuri1); rest([1, j], RP.rs2, j); }        // まくり: 外から全速で回り込み、内側の艇を押さえて前へ出る
     if (k === 3) { const kk = j - 1; atk(kk, RP.mzK, 2); set(1, RP.mz1); atk(j, RP.mzJ, 3); rest([1, kk, j], RP.rs3, j); }   // まくり差し: 1つ内側の艇がまくり、その内側の隙間へ差し込む
     boats.forEach((b, i) => {
-      const y0 = laneY(b.c); b.path = mkPath(y0, b.r0, b.r1, b.pre, b.xb); b.i = 0; b.x = XS + 17 * (-1.5 - b.st) + b.dx; b.y = y0; b.th = 0; b.v = 17;
+      const y0 = laneY(b.c); b.path = mkPath(y0, b.r0, b.r1, b.pre, b.xb); b.i = 0; b.x = XS + 17 * (-1.5 - b.st); b.dxp = 0; b.y = y0; b.th = 0; b.v = 17;
       b.trail = []; b.hit = 0; b.rmin = 99; b.wake = 0; let bd = 1e9; b.path.P.forEach((p, n) => { const d = Math.hypot(p[0] - b.x, p[1] - b.y); if (d < bd) { bd = d; b.i = n; } });
     });
     return boats;
@@ -127,7 +127,7 @@ const SIM = (() => {
   }
   function run(race, sc, rng, wx) {
     const boats = setup(race, sc, rng); let T = -1.5, done = false, res = null, hits = 0;
-    return { boats, sc, T: () => T, hits: () => hits, tick(dt) { if (done) return; step(boats, dt, T, wx); T += dt; boats.forEach(b => { if (b.hit > 0.45) hits++; }); if (boats.some(b => rem(b) <= 0) || T > 16) { done = true; res = judge(boats); const want = sc.k === 0 || sc.k === 4 ? 1 : sc.j; res.ok = res.win === want; if (res.ok) res.lab = ['逃げ', '差し', 'まくり', 'まくり差し', '逃げ'][sc.k]; } }, done: () => done, res: () => res };
+    return { boats, sc, T: () => T, hits: () => hits, tick(dt) { if (done) return; step(boats, dt, T, wx); T += dt; boats.forEach(b => { if (!b.dx) return; const p = sm(clamp((T - b.st) / DXT, 0, 1)); b.x += b.dx * (p - b.dxp); b.dxp = p; }); boats.forEach(b => { if (b.hit > 0.45) hits++; }); if (boats.some(b => rem(b) <= 0) || T > 16) { done = true; res = judge(boats); const want = sc.k === 0 || sc.k === 4 ? 1 : sc.j; res.ok = res.win === want; if (res.ok) res.lab = ['逃げ', '差し', 'まくり', 'まくり差し', '逃げ'][sc.k]; } }, done: () => done, res: () => res };
   }
   function many(race, n, seed, wx, ratio) {
     const rng = mulberry(seed), cnt = { '逃げ': 0, '差し': 0, 'まくり': 0, 'まくり差し': 0, '狙い': { '逃げ': 0, '差し': 0, 'まくり': 0, 'まくり差し': 0, 'その他': 0 } }; let hit = 0;

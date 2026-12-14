@@ -53,7 +53,7 @@ const SIMVIEW = (() => {
 
   function mount(root, race0, venue, W, onEx) {
     if (!document.getElementById('svcss')) { const st = document.createElement('style'); st.id = 'svcss'; st.textContent = CSS; document.head.appendChild(st); }
-    let race = race0, ratio = [1, 1, 1, 1, 1], wx = null, seed = 7, rng = SIM.mulberry(seed), sc = null, run = null, last = 0, sparks = [], alive = true, cam = { x: -60, y: 20, s: 6.2 };
+    let race = race0, ratio = [1, 1, 1, 1, 1], wx = null, seed = 7, rng = SIM.mulberry(seed), sc = null, run = null, last = 0, sparks = [], alive = true, playing = false, cam = { x: -60, y: 20, s: 6.2 };
     const bars = P => `<div class="pb">${P.map((p, i) => `<i style="width:${p * 100}%;background:${PC[i]}"></i>`).join('')}</div><div class="mut">${P.map((p, i) => NAMES[i] + ' ' + Math.round(p * 100) + '%').join(' ・ ')}</div>`;
     root.innerHTML = `<div class="sv"><canvas width="800" height="440"></canvas>
       <div class="res"></div><div class="mut sc"></div>
@@ -69,21 +69,23 @@ const SIMVIEW = (() => {
     const $ = s => root.querySelector(s), cv = $('canvas'), g = cv.getContext('2d');
     const Pnow = () => race0.P.map((p, i) => p * ratio[i]).map((p, _, a) => p / a.reduce((s, x) => s + x, 0));
     const show = () => { $('.pm').innerHTML = '<b>データから出した展開の確率</b>' + (wx ? '<div class="mut">朝の状態</div>' + bars(race0.P) + '<div class="mut">展示後</div>' : '') + bars(Pnow()); };
-    const start = nw => {
+    const start = (nw, play = true) => {
+      playing = play; $('.b1').textContent = play ? '▶ もう一度' : '▶ スタート';
       if (nw || !sc) sc = SIM.scenario(race0, rng, null, ratio);
       if (nw) seed++;
       run = SIM.run(race0, sc, SIM.mulberry(seed * 7919), wx); sparks = []; last = 0; $('.res').textContent = '';
       const f3 = t => '.' + String(Math.round(t * 100)).padStart(2, '0');
       $('.sc').innerHTML = '今回のスタート(スリット): ' + sc.sts.map((t, i) => (i + 1) + '号艇 ' + f3(t)).join(' ・ ') + '<br>このスリットから選ばれた展開: ' + (sc.k === 0 ? '1号艇の逃げ' : sc.k === 4 ? 'その他(抜き・恵まれ)' : sc.j + '号艇の' + NAMES[sc.k]);
       cam = { x: -62, y: 21, s: 6.2 };
+      if (!play) $('.sc').textContent = '「▶ スタート」を押すと始まります。';
     };
     function loop(t) {
       if (!alive || !root.isConnected) return; const sp = +$('.sp').value;
-      if (run && !run.done()) {
+      if (playing && run && !run.done()) {
         const dt = Math.min(0.05, (t - last) / 1000 || 0) * sp; last = t; const n = Math.max(1, Math.ceil(dt / (1 / 60))); for (let i = 0; i < n; i++) run.tick(dt / n);
         if (run.done()) { const r = run.res(); $('.res').textContent = r.win + '号艇が先頭(' + r.lab + (r.ok ? '' : '・選ばれた展開とは別の動き') + ')  順位 ' + r.order.join('-'); }
       } else last = t;
-      if (run) {                                                                                  // カメラ: 先頭の艇を追う(動きはなめらかに)
+      if (run && playing) {                                                                       // カメラ: 先頭の艇を追う(動きはなめらかに)
         aim(cam, run);
         run.boats.forEach(b => { b.trail.push([b.x, b.y]); if (b.trail.length > 40) b.trail.shift(); if (b.hit > 0.3) sparks.push([b.x, b.y, 1]); });
         sparks = sparks.filter(s => (s[2] -= 0.04) > 0);
@@ -101,7 +103,7 @@ const SIMVIEW = (() => {
     $('.b3').onclick = () => { $('.b3').textContent = '計算中…'; setTimeout(() => { const c = SIM.many(race0, 200, 11, wx, ratio), P = Pnow(), s4 = P.slice(0, 4).reduce((a, b) => a + b, 0);
       $('.mt').innerHTML = '<tr><th></th>' + NAMES.slice(0, 4).map(n => '<th>' + n + '</th>').join('') + '</tr><tr><td>データ(4種で合計100%)</td>' + P.slice(0, 4).map(p => '<td>' + Math.round(p / s4 * 100) + '%</td>').join('') + '</tr><tr><td>スリット(ST)を反映した展開</td>' + NAMES.slice(0, 4).map(n => '<td>' + Math.round(c['狙い'][n] / 2 * 100 / Math.max(1, (200 - c['狙い']['その他']) / 2)) + '%</td>').join('') + '</tr><tr><td>動かした結果</td>' + NAMES.slice(0, 4).map(n => '<td>' + Math.round(c[n] / 2) + '%</td>').join('') + '</tr><tr><td>接触があった回</td><td colspan="4">' + Math.round(c.hit * 100) + '%</td></tr>';
       $('.b3').textContent = 'もう一度計算'; }, 30); };
-    show(); start(true); requestAnimationFrame(loop);
+    show(); start(true, false); requestAnimationFrame(loop);
     return { stop() { alive = false; } };
   }
   return { draw, mount };
