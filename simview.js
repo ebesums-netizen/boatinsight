@@ -51,7 +51,7 @@ const SIMVIEW = (() => {
     cam.x += (tx - cam.x) * 0.08; cam.y += (ty - cam.y) * 0.08; cam.s += (ts - cam.s) * (ts < cam.s ? 0.08 : 0.03);
   }
 
-  function mount(root, race0, venue, W, onEx) {
+  function mount(root, race0, venue, W, onEx, auto) {
     if (!document.getElementById('svcss')) { const st = document.createElement('style'); st.id = 'svcss'; st.textContent = CSS; document.head.appendChild(st); }
     let race = race0, ratio = [1, 1, 1, 1, 1], wx = null, seed = 7, rng = SIM.mulberry(seed), sc = null, run = null, last = 0, sparks = [], alive = true, playing = false, cam = { x: -60, y: 20, s: 6.2 };
     const bars = P => `<div class="pb">${P.map((p, i) => `<i style="width:${p * 100}%;background:${PC[i]}"></i>`).join('')}</div><div class="mut">${P.map((p, i) => NAMES[i] + ' ' + Math.round(p * 100) + '%').join(' ・ ')}</div>`;
@@ -59,11 +59,11 @@ const SIMVIEW = (() => {
       <div class="res"></div><div class="mut sc"></div>
       <div class="bar"><button class="p b1">▶ もう一度</button><button class="b2">🎲 新しい展開</button><select class="sp"><option value="0.5">ゆっくり</option><option value="1" selected>ふつう</option></select></div>
       <div class="pm"></div>
-      <details><summary>展示後に更新(風向き・風速・波高・展示タイム)</summary>
-        <div class="g"><label>風向き<select class="wd">${DIRS.map(d => `<option>${d}</option>`).join('')}</select></label><label>風速(m)<input class="ww" type="number" min="0" max="15" step="1" value="2"></label><label>波高(cm)<input class="wv" type="number" min="0" max="20" step="1" value="2"></label></div>
+      <details><summary>展示後に更新(風・波・展示タイム)</summary>
+        <div class="g"><label>風向き<span class="wdl mut">M-SNIPERの取得後に表示</span></label><label>風速(m)<input class="ww" type="number" min="0" max="15" step="1" value="2"></label><label>波高(cm)<input class="wv" type="number" min="0" max="20" step="1" value="2"></label></div>
         <div class="g">${[1, 2, 3, 4, 5, 6].map(i => `<label>${i}号艇 展示<input class="tn" type="number" step="0.01" min="6" max="8" placeholder="6.78"></label>`).join('')}</div>
         <div class="bar"><button class="p b4">この条件で更新</button><button class="b5">朝の状態に戻す</button></div>
-        <p class="mut">風向き・風速・波高は、3年分の結果で「その会場の普段」との差が展開に効いた分(逃げが減り、まくりが増えるなど)を反映します。展示タイムは、6艇ぶん入力すると、速い艇ほど攻める展開が選ばれやすくなります。6艇ぶんの展示タイムを入れると、ページ下の「着順予想」も展示後の値に変わります。公式の直前情報を見て入力してください。</p></details>
+        <p class="mut">風速・波高は、3年分の結果で「その会場の普段」との差が展開に効いた分(逃げが減り、まくりが増えるなど)を反映します。風向きは表示だけで、予想には使いません(展示時点の風向きは、レース時とずれやすく、検証で予想がよくならなかったため)。展示タイムは、6艇ぶん入力すると、速い艇ほど攻める展開が選ばれやすくなります。6艇ぶんの展示タイムを入れると、ページ下の「着順予想」も展示後の値に変わります。M-SNIPER が展示データを取得していれば自動で入ります。ないときは、公式の直前情報を見て入力してください。</p></details>
       <b>200回まわした分布</b> <button class="b3">計算する</button><table class="mt"></table>
       <p class="mut">データの確率から展開を選び、その動きを物理風に動かした模式図です。実際の航跡ではなく、予想や的中の保証でもありません。</p></div>`;
     const $ = s => root.querySelector(s), cv = $('canvas'), g = cv.getContext('2d');
@@ -93,18 +93,27 @@ const SIMVIEW = (() => {
       draw(g, 800, 440, run, cam, sparks, run ? run.T() : 0); requestAnimationFrame(loop);
     }
     $('.b1').onclick = () => start(false); $('.b2').onclick = () => start(true);
-    $('.b4').onclick = () => {
+    const apply = play => {
       const tn = [...root.querySelectorAll('.tn')].map(e => parseFloat(e.value)), ok = tn.every(v => v > 0);
-      wx = { v: String(venue), dir: $('.wd').value, wind: +$('.ww').value || 0, wave: +$('.wv').value || 0 };
-      const Pa = SIM.adjust(race0, wx, ok ? tn : null, W); ratio = Pa.map((p, i) => p / Math.max(race0.P[i], 1e-6)); show(); start(true);
-      if (onEx) onEx(tn.length === 6 && ok ? { tn, wind: wx.wind, wave: wx.wave } : false);   // 着順予想の更新
+      wx = { v: String(venue), dir: '', wind: +$('.ww').value || 0, wave: +$('.wv').value || 0 };
+      const Pa = SIM.adjust(race0, wx, ok ? tn : null, W); ratio = Pa.map((p, i) => p / Math.max(race0.P[i], 1e-6)); show(); start(true, play);
+      if (onEx) onEx(tn.length === 6 && ok ? { tn, wind: wx.wind, wave: wx.wave } : false, ratio);   // 着順予想・展開予測の更新
     };
-    $('.b5').onclick = () => { wx = null; ratio = [1, 1, 1, 1, 1]; show(); start(true); if (onEx) onEx(null); };
+    // M-SNIPER の展示データを入力欄に入れて反映する(再生はしない)
+    const fill = a => {
+      if (!a) return;
+      $('.wdl').textContent = a.wlabel || '不明';
+      $('.ww').value = a.wind; $('.wv').value = a.wave;
+      root.querySelectorAll('.tn').forEach((e, i) => { e.value = a.tn[i].toFixed(2); });
+      apply(false);
+    };
+    $('.b4').onclick = () => apply(true);
+    $('.b5').onclick = () => { wx = null; ratio = [1, 1, 1, 1, 1]; show(); start(true); if (onEx) onEx(null, null); };
     $('.b3').onclick = () => { $('.b3').textContent = '計算中…'; setTimeout(() => { const c = SIM.many(race0, 200, 11, wx, ratio), P = Pnow(), s4 = P.slice(0, 4).reduce((a, b) => a + b, 0);
       $('.mt').innerHTML = '<tr><th></th>' + NAMES.slice(0, 4).map(n => '<th>' + n + '</th>').join('') + '</tr><tr><td>データ(4種で合計100%)</td>' + P.slice(0, 4).map(p => '<td>' + Math.round(p / s4 * 100) + '%</td>').join('') + '</tr><tr><td>スリット(ST)を反映した展開</td>' + NAMES.slice(0, 4).map(n => '<td>' + Math.round(c['狙い'][n] / 2 * 100 / Math.max(1, (200 - c['狙い']['その他']) / 2)) + '%</td>').join('') + '</tr><tr><td>動かした結果</td>' + NAMES.slice(0, 4).map(n => '<td>' + Math.round(c[n] / 2) + '%</td>').join('') + '</tr><tr><td>接触があった回</td><td colspan="4">' + Math.round(c.hit * 100) + '%</td></tr>';
       $('.b3').textContent = 'もう一度計算'; }, 30); };
-    show(); start(true, false); requestAnimationFrame(loop);
-    return { stop() { alive = false; } };
+    show(); start(true, false); fill(auto); requestAnimationFrame(loop);
+    return { stop() { alive = false; }, fill };
   }
   return { draw, mount };
 })();

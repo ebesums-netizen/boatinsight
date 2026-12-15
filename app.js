@@ -79,15 +79,105 @@ const isToday = () => D.today.date === todayStr();
 const closed = r => { if (!isToday()) return false; const n = new Date(); return (n.getHours() * 60 + n.getMinutes()) >= (+r.deadline.slice(0, 2)) * 60 + (+r.deadline.slice(3)); };
 const raceHref = r => `#/race/${r.venue}/${r.race}`;
 
-function raceRow(r) {
+function raceRow(r, all) {
   const p = r.P;
   const mini = SEG.map((s, i) => `<i class="seg${i}" style="width:${(p[s] * 100).toFixed(1)}%"></i>`).join('');
   return `<a class="item" href="${raceHref(r)}">
     <div class="col"><div style="font-weight:700">${esc(r.venue_name)} ${r.race}R <span class="mut">${esc(r.deadline)}${closed(r) ? ' 締切済' : ''}</span></div>
     <div>${chips(r.tags) || '<span class="mut">特徴なし</span>'}</div>
     <div class="mini">${mini}</div>
-    <div class="exp">展開: 逃げ${pct(p['逃げ'], 0)}・差し${pct(p['差し'], 0)}・まくり${pct(p['まくり'], 0)}・まくり差し${pct(p['まくり差し'], 0)}</div></div>
+    <div class="exp">展開: 逃げ${pct(p['逃げ'], 0)}・差し${pct(p['差し'], 0)}・まくり${pct(p['まくり'], 0)}・まくり差し${pct(p['まくり差し'], 0)}</div>${liveLine(r, all === true ? 'all' : 'tag')}</div>
     <div style="text-align:right"><div class="big" style="font-size:1.35rem">${pct(p['逃げ'], 0)}</div><div class="mut">逃げ予測</div></div></a>`;
+}
+
+// ---- 当日のデータ(M-SNIPER の展示・2軸予想・結果)。ログイン中だけ、GAS から60秒ごとに取る
+let LIVE = null, LIVEKEY = '', SIMH = null;
+const liveOf = r => (LIVE && D.today && LIVE.date === D.today.date && LIVE.races[r.venue + '_' + r.race]) || null;
+// M-SNIPER の風向き(公式サイトの風向きアイコン番号1〜16)。表示は M-SNIPER の通知と同じ言い方にそろえる
+const WIND_MS = [null,
+  ['追い風', '追い風・スロー有利・逃げ差し', [1, 2, 3], 1], ['左後追い風', '左追い風・1号艇逃げ・3号艇差し', [1, 3], 1], ['左追い風', '左追い風・1号艇逃げ・3号艇差し', [1, 3], 1],
+  ['左横追い', '左横風・イン有利・差し決まりやすい', [1, 2], 0], ['左横風', '左横風・イン有利・差し決まりやすい', [1, 2], 0], ['左前横風', '左横向かい風・差し有利', [1, 2], 0],
+  ['向かい風左', '向かい風・まくり有利・4号艇有利', [4, 5, 6], -1], ['向かい風', '向かい風・ダッシュ有利・4号艇最有利', [4, 5, 6], -1], ['向かい風右', '右向かい風・5・6号艇まくり差し', [5, 6], -1],
+  ['右前横風', '右横向かい風・荒れ注意・会場依存', [], 0], ['右横風', '右横風・スタンド影響・荒れ注意・会場依存', [], 0], ['右後横追い', '右斜め追い風・2号艇最有利・差し決まりやすい', [2], 1],
+  ['右追い風', '右追い風・2号艇差し有利', [1, 2], 1], ['右後追い風', '右後追い風・スロー有利', [1, 2], 1], ['追い風右', '追い風・スロー有利', [1, 2, 3], 1], ['追い風', '追い風・スロー有利・逃げ差し', [1, 2, 3], 1]];
+const windMs = n => WIND_MS[n] ? { rel: WIND_MS[n][0], note: WIND_MS[n][1], fav: WIND_MS[n][2], vs1: WIND_MS[n][3] } : null;
+const windLabel = n => { const w = windMs(n); return w ? w.rel : '不明'; };
+const autoEx = L => L && L.ex ? { tn: L.ex, wind: L.ws, wave: L.wv, wlabel: windLabel(L.wn) } : null;
+const hitChip = (label, ok) => `<span class="chip ${ok ? 'g' : ''}">${label} ${ok ? '的中' : '不的中'}</span>`;
+const tagHit = (t, res, kim) => TAGS[t].side === 'low' ? res[0] !== 1 : kim ? kim === TAGS[t].kind : TAGS[t].kind === '逃げ' && res[0] === 1;
+const aimHit = (r, L) => L.res[0] === r.rk.pa;
+const pairHit = (p2, res) => res.includes(p2.a) && res.includes(p2.b);
+// 朝の着順予想の当たり外れ
+const rankHits = (r, res) => !r.rk ? '' : hitChip('本命1着', res[0] === r.rk.ex[0]) + ' ' + hitChip('2連単', res[0] === r.rk.ex[0] && res[1] === r.rk.ex[1]) + ' ' + hitChip('3連単', r.rk.tri.every((b, i) => res[i] === b));
+// 一覧の各レースに付ける行。mode: 'tag'=タグ、'all'=タグと着順予想、'aim'=狙いの艇
+function liveLine(r, mode) {
+  const L = liveOf(r); if (!L) return '';
+  const out = [];
+  if (L.res) {
+    out.push(`<b>結果 ${L.res.join('-')}</b>${L.kim ? ' ' + esc(L.kim) : ''}`);
+    if (mode === 'aim') out.push(hitChip('狙い', aimHit(r, L)));
+    else r.tags.forEach(t => out.push(hitChip(esc(t), tagHit(t, L.res, L.kim))));
+    if (mode === 'all') out.push(rankHits(r, L.res));
+  }
+  if (L.p2) out.push(L.res ? hitChip(`2軸 ${L.p2.a}-${L.p2.b}(約${L.p2.rate}%)`, pairHit(L.p2, L.res)) : `<span class="mut">参考2軸 ${L.p2.a}-${L.p2.b}(約${L.p2.rate}%)</span>`);
+  return out.length ? `<div style="margin-top:4px">${out.join(' ')}</div>` : '';
+}
+function tally(label, list, ok) { return list.length ? `${label} ${list.filter(ok).length}/${list.length}` : ''; }
+function liveSummary(races, mode) {
+  const done = races.filter(r => (liveOf(r) || {}).res);
+  if (!done.length) return '';
+  const parts = mode === 'aim' ? [tally('狙いの艇が1着', done, r => aimHit(r, liveOf(r)))]
+    : [tally('タグの的中', done.flatMap(r => r.tags.map(t => [r, t])), ([r, t]) => tagHit(t, liveOf(r).res, liveOf(r).kim))];
+  parts.push(tally('2軸', done.filter(r => liveOf(r).p2), r => pairHit(liveOf(r).p2, liveOf(r).res)));
+  return `<p class="tag-note">本日の結果(終了 ${done.length}件): ${parts.filter(Boolean).join(' ・ ')}</p>`;
+}
+// レース詳細の上部: 結果と2軸予想
+function liveCard(r) {
+  const L = liveOf(r); if (!L || (!L.res && !L.p2 && !L.ex)) return '';
+  const nm = n => `${bt(n)} ${esc((r.boats.find(b => b.boat === n) || {}).name || '')}`;
+  const res = L.res ? `<section class="card"><h2 class="h">レース結果</h2>
+    <div class="row" style="gap:6px">${L.res.map(n => bt(n)).join(' ')} <b>${L.kim ? esc(L.kim) : ''}</b></div>
+    <div style="margin-top:8px">${r.tags.map(t => hitChip(esc(t), tagHit(t, L.res, L.kim))).join(' ')} ${rankHits(r, L.res)}${aimTier(r) ? ' ' + hitChip('狙い', aimHit(r, L)) : ''}</div>
+    <p class="note">的中・不的中は、朝の時点の予想で判定しています。</p></section>` : '';
+  const p2 = L.p2 ? `<section class="card"><h2 class="h">2軸予想(参考・M-SNIPER)</h2>
+    <div>${nm(L.p2.a)}</div><div style="margin-top:4px">${nm(L.p2.b)}</div>
+    <p style="margin-top:8px">2艇とも3着以内: 過去の実績で約${L.p2.rate}%${L.res ? ' ' + hitChip('今回', pairHit(L.p2, L.res)) : ''}</p>
+    ${L.p2.elim.length ? `<p class="mut">消し候補: ${L.p2.elim.join('・')}号艇</p>` : ''}
+    <p class="note">当たりやすさの目安です。拡連複で全部買った場合の回収率は約86%で、100%に届きません。</p></section>` : '';
+  const ex = L.ex ? `<section class="card"><h2 class="h">展示データ(自動)</h2>
+    <p class="m">${L.ex.map((t, i) => `${i + 1}号艇 ${t.toFixed(2)}`).join(' ・ ')}</p>${(() => { const w = windMs(L.wn); return w ? `<p class="mut">🌬 ${esc(w.rel)}(${esc(w.note)}) ${L.ws}m ・ 波 ${L.wv}cm</p><p class="mut">${w.fav.length ? '⚡ 有利艇: ' + w.fav.join('・') + '号艇 ・ ' : ''}📌 イン影響: ${w.vs1 === 1 ? 'イン有利↑' : w.vs1 === -1 ? 'イン不利↓' : '中立'}</p>` : `<p class="mut">風 ${L.ws}m ・ 波 ${L.wv}cm</p>`; })()}
+    <p class="note">風速と波高は、下の展開予測・着順予想・アニメに反映しています。風向きは表示だけで、予想には使っていません(展示時点の風向きでは、検証で予想がよくならなかったため)。</p></section>` : '';
+  return res + p2 + ex;
+}
+function exKim(r, ratio) {   // 展示後の展開予測(朝の確率に、展示・風・波の効きを掛ける)
+  if (!ratio) return '';
+  const v = SEG.map((s, i) => r.P[s] * ratio[i]), sum = v.reduce((a, b) => a + b, 0);
+  return `<div class="tag-note"><b>展示後の展開予測</b><div>${SEG.map((s, i) => `${s} ${Math.round(v[i] / sum * 100)}%<span class="mut">(朝 ${Math.round(r.P[s] * 100)}%)</span>`).join(' ・ ')}</div></div>`;
+}
+async function loadLive() {
+  if (!API_URL || !TOK || !D.today) return;
+  try {   // 失敗しても画面はそのまま(ログアウトさせない)
+    const x = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ a: 'live', t: TOK }) });
+    const j = await x.json();
+    if (!j.data || !j.data.races) return;
+    const key = JSON.stringify(j.data.races);
+    if (key === LIVEKEY) return;
+    LIVE = j.data; LIVEKEY = key; refreshLive();
+  } catch (e) {}
+}
+function refreshLive() {
+  const [p, a, b] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
+  if (!p || p === 'races') {   // 一覧は描き直す(開いていた折りたたみと位置は保つ)
+    const open = [...document.querySelectorAll('#app details')].map(d => d.open), y = window.scrollY;
+    route();
+    document.querySelectorAll('#app details').forEach((d, i) => { d.open = !!open[i]; });
+    window.scrollTo(0, y);
+  } else if (p === 'race') {   // レース詳細はアニメを止めないよう、必要な所だけ
+    const r = D.today.races.find(x => x.venue === a && x.race === +b), el = $('#live');
+    if (!r || !el) return;
+    el.innerHTML = liveCard(r);
+    if (SIMH && SIMH.key === r.venue + '_' + r.race && !SIMH.filled && autoEx(liveOf(r))) { SIMH.filled = true; SIMH.fill(autoEx(liveOf(r))); }
+  }
 }
 
 // ---- Home
@@ -109,8 +199,8 @@ function aimCard() {
   if (!D.today.races.some(r => r.rk)) return '';
   const L = D.today.races.filter(aimTier);
   const row = r => `<a class="item" href="#/race/${r.venue}/${r.race}"><div class="col"><div style="font-weight:700">${esc(r.venue_name)} ${r.race}R <span class="mut">${esc(r.deadline)}${closed(r) ? ' 締切済' : ''}</span> <span class="chip">${AIM[aimTier(r)]}</span></div>
-      <div class="mut">狙い: ${bt(r.rk.pa)} ${Math.round(r.rk.qa * 100)}% ・ 1号艇 ${Math.round(r.rk.q1 * 100)}%</div></div><span class="big" style="font-size:1.3rem">${Math.round(r.rk.qa * 100)}%</span></a>`;
-  return `<section class="card list"><h2 class="h">1号艇以外が狙えるレース(${L.length}件)</h2>${timeList(L, row, 12)}
+      <div class="mut">狙い: ${bt(r.rk.pa)} ${Math.round(r.rk.qa * 100)}% ・ 1号艇 ${Math.round(r.rk.q1 * 100)}%</div>${liveLine(r, 'aim')}</div><span class="big" style="font-size:1.3rem">${Math.round(r.rk.qa * 100)}%</span></a>`;
+  return `<section class="card list"><h2 class="h">1号艇以外が狙えるレース(${L.length}件)</h2>${liveSummary(L, 'aim')}${timeList(L, row, 12)}
     <p class="note">モデルの1着確率で絞っています。「強」=他の艇の確率40%以上かつ1号艇40%未満、「有力」=1号艇30%未満かつ他の艇35%以上。補正に使っていない期間では、「強」で狙った艇が約50%、「有力」と表示したレースで約40%の割合で1着になりました(「強」は全体の約4%、「有力」は約3%のレース)。当たりやすさの話で、収支やオッズは測っていません。購入を勧めるものではありません。</p></section>`;
 }
 // ---- 展示後の着順予想(朝の1着確率を、展示タイム・風速・波高で補正する。計算はこの画面の中だけ)
@@ -165,7 +255,7 @@ function pageHome() {
   return `
   <div><h1>${ymd(T.date)} の注目レース</h1><div class="mut">全${T.races.length}レースを評価・特徴のあるレース ${tagged.length}件</div></div>
   <section class="card list"><h2 class="h">特徴のあるレース(タップすると展開予測と6艇の指数を表示)</h2>
-    ${timeList(tagged, raceRow, 12)}
+    ${liveSummary(tagged, 'tag')}${timeList(tagged, r => raceRow(r), 12)}
     <a class="mut" href="#/races">すべてのレースを見る →</a></section>
   ${aimCard()}
   <section class="card"><h2 class="h">直近30日のタグ別実績(検証)</h2>
@@ -186,7 +276,7 @@ function pageRaces(q) {
   return `<h1>全レース</h1>
   <div class="filters"><select id="fv"><option value="">全場</option>${vs.map(([c, n]) => `<option value="${c}" ${c === fv ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
   <select id="ft"><option value="">すべて</option>${Object.keys(TAGS).map(t => `<option ${t === ft ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
-  ${Object.keys(byV).map(n => `<section class="card list"><h2 class="h">${esc(n)}</h2>${byV[n].sort((a, b) => a.race - b.race).map(raceRow).join('')}</section>`).join('') || '<p class="mut">該当なし</p>'}
+  ${Object.keys(byV).map(n => `<section class="card list"><h2 class="h">${esc(n)}</h2>${byV[n].sort((a, b) => a.race - b.race).map(r => raceRow(r, true)).join('')}</section>`).join('') || '<p class="mut">該当なし</p>'}
   ${foot()}`;
 }
 function bindRaces() {
@@ -248,7 +338,7 @@ function bindRace() {
     const P0 = r.P0 || r.P;   // アニメは補正前の確率を使い、F持ちは ST の遅れとして反映する(二重に効かせない)
     const P = ['逃げ', '差し', 'まくり', 'まくり差し', '抜き・恵まれ'].map(k => (P0 && P0[k]) || 0);
     const race = { P, b: r.boats.map(b => [b.boat, b.name, b.st ? b.st.avg : 0.16, (b.p || [0, 0, 0, 0]).map(x => x || 0), b.motor_2 || 33, b.grade, b.fk || 0]) };
-    (window.__W ? Promise.resolve(window.__W) : fetch('weather.json').then(x => x.json()).catch(() => null)).then(W => { window.__W = W; if (root.isConnected) SIMVIEW.mount(root, race, r.venue, W, ex => { const el = $('#rk'); if (el) el.innerHTML = rankCard(r, ex); }); });
+    (window.__W ? Promise.resolve(window.__W) : fetch('weather.json').then(x => x.json()).catch(() => null)).then(W => { window.__W = W; if (root.isConnected) SIMH = { key: r.venue + '_' + r.race, filled: !!autoEx(liveOf(r)) }, SIMH.fill = SIMVIEW.mount(root, race, r.venue, W, (ex, ratio) => { const el = $('#rk'); if (el) el.innerHTML = rankCard(r, ex); const k = $('#exk'); if (k) k.innerHTML = exKim(r, ratio); }, autoEx(liveOf(r))).fill; });
   }
   const btn = $('#slitgo');
   if (btn) btn.onclick = () => { const m = location.hash.replace(/^#\/?/, '').split('/'); const r = D.today.races.find(x => x.venue === m[1] && x.race === +m[2]); const box = $('#slitbox'); if (r && box) { box.innerHTML = ''; void box.offsetWidth; box.innerHTML = slitSvg(r); } };
@@ -279,10 +369,12 @@ function pageRace(v, n) {
   return `
   <div class="row sp"><div><h1>${esc(r.venue_name)} ${r.race}R</h1><div class="mut">${esc(r.title)}・${r.boats.length}艇・締切 ${esc(r.deadline)}・進入は枠なりと仮定</div></div>
   <a class="chip" href="#/races">一覧</a></div>
+  <div id="live">${liveCard(r)}</div>
   <section class="card"><h2 class="h">展開の予測</h2>
     <div class="row sp"><div class="big" style="font-size:2.12rem">${pct(P['逃げ'], 0)}</div><div class="mut" style="text-align:right">1号艇の逃げ予測<br>場の平均 ${pct(vc ? vc[1] : null, 0)}・全場 ${pct(cc[0], 0)}</div></div>
     <div class="bar" style="height:12px">${bars}</div><div class="legend">${legend}</div>
     ${r.P0 ? `<p class="note">1号艇が今期F${b1.fk}のため、逃げの予測を ${pct(r.P0['逃げ'], 0)} から ${pct(P['逃げ'], 0)} に下げています。下のシミュレーションの「データ」の欄は補正前の値で、F持ちは ST の遅れとして反映しています。</p>` : ''}
+    <div id="exk"></div>
     ${notes}
     ${vfNote(r)}
     <p class="note">${esc(b1.name)}(1号艇)の逃げ指数は ${b1.idx[0] == null ? '-' : Math.round(b1.idx[0])}(平均=100、${b1.n}走)。${threat ? `外側で最も警戒は ${threat.b.boat}号艇 ${esc(threat.b.name)} の「${KN[threat.k]}」(指数 ${threat.b.idx[threat.k] == null ? '-' : Math.round(threat.b.idx[threat.k])})。` : ''}</p></section>
@@ -432,7 +524,9 @@ async function boot() {
   $('#stamp').textContent = `データ ${ymd(D.meta.data_to)}まで`;
   if (!started) { started = true; window.addEventListener('hashchange', () => { if (D.today && !document.body.classList.contains('login')) route(); }); }
   route();
+  loadLive();
 }
+setInterval(() => { if (!document.hidden && !document.body.classList.contains('login')) loadLive(); }, 60000);
 $('#lgo').onclick = async () => {
   const id = $('#lid').value.trim(), pw = $('#lpw').value;
   if (!id || !pw) { $('#lmsg').textContent = 'IDとパスワードを入力してください。'; return; }
