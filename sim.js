@@ -144,7 +144,8 @@ const SIM = (() => {
     }
     if (wx && W && W.vm[wx.v]) {
       const vi = W.V.indexOf(wx.v), di = W.dirs.indexOf(wx.dir), x = [wx.wave / 5, (wx.wave / 5) ** 2, wx.wind / 3, (wx.wind / 3) ** 2];
-      for (let c = 0; c < 5; c++) P[c] *= Math.exp(W.wc[c].reduce((s, w, i) => s + w * x[i], 0) + W.dd[c][vi][di] - W.vm[wx.v][c]);
+      const dirOn = !W.nodir && W.dd && di >= 0;   // 風向きは予想に使わない版の表(nodir)では、風速と波高だけで補正する
+      for (let c = 0; c < 5; c++) P[c] *= Math.exp(W.wc[c].reduce((s, w, i) => s + w * x[i], 0) + (dirOn ? W.dd[c][vi][di] : 0) - W.vm[wx.v][c]);
     }
     const s = P.reduce((a, b) => a + b, 0); return P.map(p => p / s);
   }
