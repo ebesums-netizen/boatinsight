@@ -91,7 +91,7 @@ function raceRow(r, all) {
 }
 
 // ---- 当日のデータ(M-SNIPER の展示・2軸予想・結果)。ログイン中だけ、GAS から60秒ごとに取る
-let LIVE = null, LIVEKEY = '', SIMH = null;
+let LIVE = null, LIVEKEY = '', SIMH = null, LIVESTAT = { s: 'wait' };
 const liveOf = r => (LIVE && D.today && LIVE.date === D.today.date && LIVE.races[r.venue + '_' + r.race]) || null;
 // M-SNIPER の風向き(公式サイトの風向きアイコン番号1〜16)。表示は M-SNIPER の通知と同じ言い方にそろえる
 const WIND_MS = [null,
@@ -132,8 +132,18 @@ function liveSummary(races, mode) {
   return `<p class="tag-note">本日の結果(終了 ${done.length}件): ${parts.filter(Boolean).join(' ・ ')}</p>`;
 }
 // レース詳細の上部: 結果と2軸予想
+function liveStatusText(r) {
+  const S = LIVESTAT;
+  if (S.s === 'old') return 'M-SNIPER連携: GAS が古いままです。Code.gs の api_ に「case \'live\': return { data: live_() };」を足して、新バージョンで再デプロイしてください。';
+  if (S.s === 'note') return 'M-SNIPER連携: ' + S.msg;
+  if (S.s === 'fail') return 'M-SNIPER連携: 取得に失敗しました(通信を確認してください)。';
+  if (S.s === 'wait') return 'M-SNIPER連携: 取得中…';
+  if (S.s === 'nologin') return '';
+  if (!LIVE || LIVE.date !== D.today.date) return `M-SNIPER連携: 日付が合っていません(アプリ ${D.today.date} / M-SNIPER ${LIVE ? LIVE.date : '-'})。`;
+  return `M-SNIPER連携: 接続OK(今日 ${Object.keys(LIVE.races).length}レース)。このレースのデータはまだありません。展示・2軸予想は発走の約13分前、結果は発走の20〜25分後に出ます。`;
+}
 function liveCard(r) {
-  const L = liveOf(r); if (!L || (!L.res && !L.p2 && !L.ex)) return '';
+  const L = liveOf(r); if (!L || (!L.res && !L.p2 && !L.ex)) { const t = liveStatusText(r); return t ? `<p class="note">${esc(t)}</p>` : ''; }
   const nm = n => `${bt(n)} ${esc((r.boats.find(b => b.boat === n) || {}).name || '')}`;
   const res = L.res ? `<section class="card"><h2 class="h">レース結果</h2>
     <div class="row" style="gap:6px">${L.res.map(n => bt(n)).join(' ')} <b>${L.kim ? esc(L.kim) : ''}</b></div>
@@ -151,14 +161,18 @@ function exKim(r, ratio) {   // 展示後の展開予測(朝の確率に、展�
 }
 async function loadLive() {
   if (!API_URL || !TOK || !D.today) return;
+  let st = { s: 'fail' }, data = null;
   try {   // 失敗しても画面はそのまま(ログアウトさせない)
     const x = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ a: 'live', t: TOK }) });
     const j = await x.json();
-    if (!j.data || !j.data.races) return;
-    const key = JSON.stringify(j.data.races);
-    if (key === LIVEKEY) return;
-    LIVE = j.data; LIVEKEY = key; refreshLive();
+    if (j.err) st = { s: 'old' };
+    else if (j.data && j.data.note && !Object.keys(j.data.races || {}).length) st = { s: 'note', msg: j.data.note };
+    else if (j.data && j.data.races) { st = { s: 'ok' }; data = j.data; }
   } catch (e) {}
+  const key = st.s + (st.msg || '') + (data ? JSON.stringify(data.races) : '');
+  if (key === LIVEKEY) return;
+  LIVEKEY = key; LIVESTAT = st; if (data) LIVE = data;
+  refreshLive();
 }
 function refreshLive() {
   const [p, a, b] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
