@@ -105,7 +105,9 @@ const windLabel = n => { const w = windMs(n); return w ? w.rel : '不明'; };
 const autoEx = L => L && L.ex ? { tn: L.ex, wind: L.ws, wave: L.wv, wlabel: windLabel(L.wn) } : null;
 const hitChip = (label, ok) => `<span class="chip ${ok ? 'g' : ''}">${label} ${ok ? '的中' : '不的中'}</span>`;
 const tagHit = (t, res, kim) => TAGS[t].side === 'low' ? res[0] !== 1 : kim ? kim === TAGS[t].kind : TAGS[t].kind === '逃げ' && res[0] === 1;
-const aimHit = (r, L) => L.res[0] === r.rk.pa;
+const aimHit = (r, L) => { const a = aimBoat(r); return !!a && L.res[0] === a.pa; };
+const aimPos = (r, L) => { const a = aimBoat(r), i = a ? L.res.indexOf(a.pa) : -1; return i < 0 ? 4 : i + 1; };   // 4=着外
+const aimChip = (r, L) => { const p = aimPos(r, L); return `<span class="chip ${p === 1 ? 'g' : ''}">狙い ${p === 4 ? '4着以下' : p + '着'}${p === 1 ? ' 的中' : ''}</span>`; };
 const pairHit = (p2, res) => res.includes(p2.a) && res.includes(p2.b);
 // 朝の着順予想の当たり外れ
 const rankHits = (r, res) => !r.rk ? '' : hitChip('本命1着', res[0] === r.rk.ex[0]) + ' ' + hitChip('2連単', res[0] === r.rk.ex[0] && res[1] === r.rk.ex[1]) + ' ' + hitChip('3連単', r.rk.tri.every((b, i) => res[i] === b));
@@ -115,7 +117,7 @@ function liveLine(r, mode) {
   const out = [];
   if (L.res) {
     out.push(`<b>結果 ${L.res.join('-')}</b>${L.kim ? ' ' + esc(L.kim) : ''}`);
-    if (mode === 'aim') out.push(hitChip('狙い', aimHit(r, L)));
+    if (mode === 'aim') out.push(aimChip(r, L));
     else r.tags.forEach(t => out.push(hitChip(esc(t), tagHit(t, L.res, L.kim))));
     if (mode === 'all') out.push(rankHits(r, L.res));
   }
@@ -126,7 +128,7 @@ function tally(label, list, ok) { return list.length ? `${label} ${list.filter(o
 function liveSummary(races, mode) {
   const done = races.filter(r => (liveOf(r) || {}).res);
   if (!done.length) return '';
-  const parts = mode === 'aim' ? [tally('狙いの艇が1着', done, r => aimHit(r, liveOf(r)))]
+  const parts = mode === 'aim' ? [tally('狙いの艇が1着', done, r => aimHit(r, liveOf(r))), tally('3着以内', done, r => aimPos(r, liveOf(r)) <= 3), tally('◎厳選の1着', done.filter(r => (aimBoat(r) || {}).tier === 3), r => aimHit(r, liveOf(r)))]
     : [tally('タグの的中', done.flatMap(r => r.tags.map(t => [r, t])), ([r, t]) => tagHit(t, liveOf(r).res, liveOf(r).kim))];
   parts.push(tally('2軸', done.filter(r => liveOf(r).p2), r => pairHit(liveOf(r).p2, liveOf(r).res)));
   return `<p class="tag-note">本日の結果(終了 ${done.length}件): ${parts.filter(Boolean).join(' ・ ')}</p>`;
@@ -147,7 +149,7 @@ function liveCard(r) {
   const nm = n => `${bt(n)} ${esc((r.boats.find(b => b.boat === n) || {}).name || '')}`;
   const res = L.res ? `<section class="card"><h2 class="h">レース結果</h2>
     <div class="row" style="gap:6px">${L.res.map(n => bt(n)).join(' ')} <b>${L.kim ? esc(L.kim) : ''}</b></div>
-    <div style="margin-top:8px">${r.tags.map(t => hitChip(esc(t), tagHit(t, L.res, L.kim))).join(' ')} ${rankHits(r, L.res)}${aimTier(r) ? ' ' + hitChip('狙い', aimHit(r, L)) : ''}</div>
+    <div style="margin-top:8px">${r.tags.map(t => hitChip(esc(t), tagHit(t, L.res, L.kim))).join(' ')} ${rankHits(r, L.res)}${aimBoat(r) ? ' ' + aimChip(r, L) : ''}</div>
     <p class="note">的中・不的中は、朝の時点の予想で判定しています。</p></section>` : '';
   const ex = L.ex ? `<section class="card"><h2 class="h">展示データ(自動)</h2>
     <p class="m">${L.ex.map((t, i) => `${i + 1}号艇 ${t.toFixed(2)}`).join(' ・ ')}</p>${(() => { const w = windMs(L.wn); return w ? `<p class="mut">🌬 ${esc(w.rel)}(${esc(w.note)}) ${L.ws}m ・ 波 ${L.wv}cm</p><p class="mut">${w.fav.length ? '⚡ 有利艇: ' + w.fav.join('・') + '号艇 ・ ' : ''}📌 イン影響: ${w.vs1 === 1 ? 'イン有利↑' : w.vs1 === -1 ? 'イン不利↓' : '中立'}</p>` : `<p class="mut">風 ${L.ws}m ・ 波 ${L.wv}cm</p>`; })()}
@@ -204,14 +206,25 @@ function timeList(list, row, max) {
 }
 // ---- 着順予想(朝の状態)と、1号艇以外が狙えるレース
 const aimTier = r => { const x = r.rk; if (!x) return 0; if (x.qa >= 0.40 && x.q1 < 0.40) return 2; if (x.q1 < 0.30 && x.qa >= 0.35) return 1; return 0; };
-const AIM = ['', '有力', '強'];
+const AIM = ['', '有力', '強', '◎厳選'];
+// ◎厳選: 展示後の予測で、狙いの艇が50%以上・1号艇が40%未満(2025/12〜2026/12の検証で、狙いの艇が約56%の割合で1着。1日2〜3件)
+const eliteOf = r => {
+  const ex = autoEx(liveOf(r)); if (!r.rk || !ex) return null;
+  const w = exRank(r, ex).w, qa = Math.max(...w.slice(1));
+  return qa >= 0.50 && w[0] < 0.40 ? { pa: w.indexOf(qa) + 1, qa, q1: w[0] } : null;
+};
+// そのレースの「狙い」(厳選なら展示後の艇、そうでなければ朝の艇)
+const aimBoat = r => {
+  const e = eliteOf(r); if (e) return Object.assign({ tier: 3 }, e);
+  const t = aimTier(r); return t ? { tier: t, pa: r.rk.pa, qa: r.rk.qa, q1: r.rk.q1 } : null;
+};
 function aimCard() {
   if (!D.today.races.some(r => r.rk)) return '';
-  const L = D.today.races.filter(aimTier);
-  const row = r => `<a class="item" href="#/race/${r.venue}/${r.race}"><div class="col"><div style="font-weight:700">${esc(r.venue_name)} ${r.race}R <span class="mut">${esc(r.deadline)}${closed(r) ? ' 締切済' : ''}</span> <span class="chip">${AIM[aimTier(r)]}</span></div>
-      <div class="mut">狙い: ${bt(r.rk.pa)} ${Math.round(r.rk.qa * 100)}% ・ 1号艇 ${Math.round(r.rk.q1 * 100)}%</div>${liveLine(r, 'aim')}</div><span class="big" style="font-size:1.3rem">${Math.round(r.rk.qa * 100)}%</span></a>`;
+  const L = D.today.races.filter(aimBoat);
+  const row = r => { const a = aimBoat(r); return `<a class="item" href="#/race/${r.venue}/${r.race}"><div class="col"><div style="font-weight:700">${esc(r.venue_name)} ${r.race}R <span class="mut">${esc(r.deadline)}${closed(r) ? ' 締切済' : ''}</span> <span class="chip"${a.tier === 3 ? ' style="color:var(--gold);border-color:var(--gold)"' : ''}>${AIM[a.tier]}</span></div>
+      <div class="mut">狙い${a.tier === 3 ? '(展示後)' : ''}: ${bt(a.pa)} ${Math.round(a.qa * 100)}% ・ 1号艇 ${Math.round(a.q1 * 100)}%</div>${liveLine(r, 'aim')}</div><span class="big" style="font-size:1.3rem">${Math.round(a.qa * 100)}%</span></a>`; };
   return `<section class="card list"><h2 class="h">1号艇以外が狙えるレース(${L.length}件)</h2>${liveSummary(L, 'aim')}${timeList(L, row, 12)}
-    <p class="note">モデルの1着確率で絞っています。「強」=他の艇の確率40%以上かつ1号艇40%未満、「有力」=1号艇30%未満かつ他の艇35%以上。補正に使っていない期間では、「強」で狙った艇が約50%、「有力」と表示したレースで約40%の割合で1着になりました(「強」は全体の約4%、「有力」は約3%のレース)。当たりやすさの話で、収支やオッズは測っていません。購入を勧めるものではありません。</p></section>`;
+    <p class="note">モデルの1着確率で絞っています。「強」=他の艇の確率40%以上かつ1号艇40%未満、「有力」=1号艇30%未満かつ他の艇35%以上。補正に使っていない期間では、「強」で狙った艇が約50%、「有力」と表示したレースで約40%の割合で1着になりました(「強」は全体の約4%、「有力」は約3%のレース)。「◎厳選」は、展示のデータが入ったあとの予測で狙いの艇が50%以上のレースで、約56%の割合で1着になりました(1日2〜3件)。狙いの艇が3着以内に入る割合は、どの区分でも約80〜85%です。M-SNIPERの2軸予想と重ねても、狙いの艇の1着率は上がりませんでした(2軸の2艇に狙いの艇が入っている割合が約9割で、同じ情報から作っているため)。当たりやすさの話で、収支やオッズは測っていません。購入を勧めるものではありません。</p></section>`;
 }
 // ---- 展示後の着順予想(朝の1着確率を、展示タイム・風速・波高で補正する。計算はこの画面の中だけ)
 // 係数は 2025/9〜11 の約1.2万レースで推定し、2025/12〜2026/12 の約5.6万レースで確かめた
