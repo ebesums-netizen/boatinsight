@@ -75,7 +75,7 @@ const SIMVIEW = (() => {
       if (nw) seed++;
       run = SIM.run(race0, sc, SIM.mulberry(seed * 7919), wx); sparks = []; last = 0; $('.res').textContent = '';
       const f3 = t => '.' + String(Math.round(t * 100)).padStart(2, '0');
-      $('.sc').innerHTML = '今回のスタート(スリット): ' + sc.sts.map((t, i) => (i + 1) + '号艇 ' + f3(t)).join(' ・ ') + '<br>このスリットから選ばれた展開: ' + (sc.k === 0 ? '1号艇の逃げ' : sc.k === 4 ? 'その他(抜き・恵まれ)' : sc.j + '号艇の' + NAMES[sc.k]);
+      $('.sc').innerHTML = '今回のスタート(スリット): ' + sc.sts.map((t, i) => (i + 1) + '号艇 ' + f3(t)).join(' ・ ') + '<br>このスリットから選ばれた展開: ' + (sc.k === 0 ? '1号艇の逃げ' : sc.k === 4 ? 'その他(抜き・恵まれ)' : sc.j + '号艇の' + NAMES[sc.k]) + '<br>各艇の動き: ' + [1, 2, 3, 4, 5, 6].map(c => c + '号艇 ' + ({ N: '通常', T: '旋回', D: '落として回る' }[(run.boats.state || {})[c]] || '通常')).join(' ・ ');
       cam = { x: -62, y: 21, s: 6.2 };
       if (!play) $('.sc').textContent = '「▶ スタート」を押すと始まります。';
     };

@@ -276,6 +276,18 @@ function rankCard(r, ex) {
     ${bs.some(b => b.fk) ? `<p class="note">F持ちの艇がいます(${bs.filter(b => b.fk).map(b => `${b.boat}号艇 F${b.fk}`).join('・')})。朝の着順予想は F持ちも材料にしています。</p>` : ''}</section>`;
 }
 
+// 選手の巧さ: 捲り系(まくり+まくり差し)の得意度と、差しの得意度。今日の同じ艇番の平均に対する比の対数(おおむね-2〜2)
+let SKAVG = null;
+function skillOf(r) {
+  if (!SKAVG) {
+    const a = {}; D.today.races.forEach(x => x.boats.forEach(b => { const p = b.p || [0, 0, 0, 0], o = a[b.boat] || (a[b.boat] = { n: 0, t: 0, d: 0 }); o.n++; o.t += (p[2] || 0) + (p[3] || 0); o.d += p[1] || 0; }));
+    SKAVG = a;
+  }
+  const z = (v, m) => m > 0 && v > 0 ? Math.max(-2, Math.min(2, Math.log(v / m) / 0.45)) : 0, sorted = r.boats.slice().sort((x, y) => x.boat - y.boat);
+  return { turn: sorted.map(b => { const o = SKAVG[b.boat], p = b.p || [0, 0, 0, 0]; return z((p[2] || 0) + (p[3] || 0), o ? o.t / o.n : 0); }),
+           drop: sorted.map(b => { const o = SKAVG[b.boat], p = b.p || [0, 0, 0, 0]; return z(p[1] || 0, o ? o.d / o.n : 0); }) };
+}
+
 function pageHome() {
   const T = D.today, tagged = T.races.filter(r => r.tags.length);
   const rec = D.validation.recent30;
@@ -375,6 +387,7 @@ function bindRace() {
     const P0 = r.P0 || r.P;   // アニメは補正前の確率を使い、F持ちは ST の遅れとして反映する(二重に効かせない)
     const P = ['逃げ', '差し', 'まくり', 'まくり差し', '抜き・恵まれ'].map(k => (P0 && P0[k]) || 0);
     const race = { P, b: r.boats.map(b => [b.boat, b.name, b.st ? b.st.avg : 0.16, (b.p || [0, 0, 0, 0]).map(x => x || 0), b.motor_2 || 33, b.grade, b.fk || 0]) };
+    race.sk = skillOf(r);   // 選手の巧さ(捲り・差し)。同じ艇番の今日の平均との比で、速さの落ちにくさや旋回する確率に効かせる
     (window.__W ? Promise.resolve(window.__W) : fetch('weather.json').then(x => x.json()).catch(() => null)).then(W => { window.__W = W; if (root.isConnected) SIMH = { key: r.venue + '_' + r.race, filled: !!autoEx(liveOf(r)) }, SIMH.fill = SIMVIEW.mount(root, race, r.venue, W, (ex, ratio) => { CURX = ex; const el = $('#rk'); if (el) el.innerHTML = rankCard(r, ex); const k = $('#exk'); if (k) k.innerHTML = exKim(r, ratio); }, autoEx(liveOf(r))).fill; });
   }
   const btn = $('#slitgo');

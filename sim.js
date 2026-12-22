@@ -1,6 +1,6 @@
 // 1マーク展開シミュレーション v3。スタートのST(スリット)から展開を決め、その展開の軌跡を物理風に動かす。単位=m・秒。マーク=(0,0)
 const STM = {"c":[{"lead1":-0.1198,"mz":0.1188},{"d1":-0.0805,"dn":0.1478,"dmin":-0.0965,"mz":0.1358},{"d1":0.013,"dn":-0.0806,"dmin":-0.2065,"mz":0.1864},{"d1":-0.0613,"dn":-0.05,"mz":0.1261}],"mu":[{"lead1":-0.895,"mz":0.025},{"d1":1.39,"dn":0.59,"dmin":3.678,"mz":-0.023},{"d1":1.39,"dn":0.59,"dmin":3.678,"mz":-0.023},{"d1":1.39,"dn":0.59,"dmin":3.678,"mz":-0.023}],"sd":0.0583,"off":[-0.0066,0.0015,-0.0037,-0.0019,0.001,0.0103]};
-const RP = {"nige1":{"r0":4.6,"r1":4.4,"pre":0.3,"m":1.03,"sl":1},"sashi1":{"r0":9.932,"r1":11.955,"pre":0.3,"m":0.995,"sl":0.63,"xb":40,"dx":3},"sashiJ":{"r0":4.713,"r1":3.416,"pre":-0.148,"m":1.213,"dx":-6,"xb":5,"dxj":-1,"r0j":1.654,"r1j":0,"mj":0.011,"xbj":2.948},"makuriJ":{"r0":10.809,"r1":10.286,"pre":0,"m":1.241,"sl":1.061,"xb":16.149,"dx":3.265,"r0j":0.508,"r1j":-0.061,"mj":0.01,"xbj":-4,"dxj":0.022},"makuri1":{"r0":5.189,"r1":3.518,"pre":0.1,"m":0.844,"sl":0.4,"dx":-3.517},"mzK":{"r0":15,"r1":14.964,"pre":0.45,"m":1.266,"sl":1,"xb":18.724,"dx":3.666,"dxj":0,"r0j":2,"r1j":0,"mj":0.08,"xbj":0},"mz1":{"r0":9.592,"r1":8.14,"pre":0.3,"m":0.98,"sl":0.505,"xb":23.858,"dx":3},"mzJ":{"r0":3.455,"r1":3.3,"pre":-0.155,"m":1.156,"dx":-5.211,"xb":5,"dxj":-0.661,"r0j":0,"r1j":0,"mj":0,"xbj":0},"rs1":{"in":14.275,"out":21.198,"gap":3.665,"dx":0,"sl":0.669},"rs2":{"in":7.836,"out":20,"gap":3.176,"dx":-6,"sl":0.602},"rs3":{"in":15.424,"out":21.24,"gap":3.584,"dx":-4.321,"sl":0.607}};
+const RP = {"CS":{"Tw":1.5,"Tm":0.0,"Tsl":1.0,"Dsl":0.92,"Txb":30,"t2":0.07,"t3":0.03,"s":0.03,"nbT":1.8,"nbD":0.8,"big":0.15,"ks":0.5,"ssl":0.03},"nige1":{"r0":4.6,"r1":4.4,"pre":0.3,"m":1.03,"sl":1},"sashi1":{"r0":9.932,"r1":11.955,"pre":0.3,"m":0.995,"sl":0.63,"xb":40,"dx":3},"sashiJ":{"r0":4.713,"r1":3.416,"pre":-0.148,"m":1.213,"dx":-6,"xb":5,"dxj":-1,"r0j":1.654,"r1j":0,"mj":0.011,"xbj":2.948},"makuriJ":{"r0":10.809,"r1":10.286,"pre":0,"m":1.241,"sl":1.061,"xb":16.149,"dx":3.265,"r0j":0.508,"r1j":-0.061,"mj":0.01,"xbj":-4,"dxj":0.022},"makuri1":{"r0":5.189,"r1":3.518,"pre":0.1,"m":0.844,"sl":0.4,"dx":-3.517},"mzK":{"r0":15,"r1":14.964,"pre":0.45,"m":1.266,"sl":1,"xb":18.724,"dx":3.666,"dxj":0,"r0j":2,"r1j":0,"mj":0.08,"xbj":0},"mz1":{"r0":9.592,"r1":8.14,"pre":0.3,"m":0.98,"sl":0.505,"xb":23.858,"dx":3},"mzJ":{"r0":3.455,"r1":3.3,"pre":-0.155,"m":1.156,"dx":-5.211,"xb":5,"dxj":-0.661,"r0j":0,"r1j":0,"mj":0,"xbj":0},"rs1":{"in":14.275,"out":21.198,"gap":3.665,"dx":0,"sl":0.669},"rs2":{"in":7.836,"out":20,"gap":3.176,"dx":-6,"sl":0.602},"rs3":{"in":15.424,"out":21.24,"gap":3.584,"dx":-4.321,"sl":0.607}};
 const CAL = { lam: 1, bias: [0.139, -0.059, -0.327, -0.073, 0, 0] };   // 3年分の実際の結果に合わせた補正(lam=STとモーターの効きの倍率、bias=決まり手ごとの偏り)
 const SIM = (() => {
   const DXT = 1.2, VMAX = 21, XS = -55, RB = 1.35, LANE = 6.5, laneY = c => 5 + (c - 1) * LANE;
@@ -64,10 +64,39 @@ const SIM = (() => {
     const atk = (c, o, from) => { const d = Math.max(0, c - from); set(c, Object.assign({}, o, { dx: (o.dx || 0) + (o.dxj || 0) * d, r0: o.r0 + (o.r0j || 0) * d, m: o.m + (o.mj || 0) * d, xb: (o.xb || 14) + (o.xbj || 0) * d, r1: o.r1 + (o.r1j || 0) * d })); };
     // ほかの艇: 攻める艇より内側は in から、外側は out から gap ずつ
     const rest = (skip, rs, j) => { let ri = rs.in, ro = rs.out; boats.forEach(b => { if (skip.includes(b.c)) return; if (b.c < j) { b.r0 = b.r1 = ri; ri += rs.gap; if (rs.dx) b.dx = rs.dx; if (rs.sl) b.sl = rs.sl; } else { b.r0 = b.r1 = ro; ro += rs.gap; } }); };
-    if (k === 0 || k === 4) { set(1, Object.assign({}, RP.nige1, k === 4 ? { sl: 0.8 } : {})); rest([1], { in: 8.4, out: 8.4, gap: 3.8 }, 1); }
-    if (k === 1) { set(1, RP.sashi1); atk(j, RP.sashiJ, 2); rest([1, j], RP.rs1, j); }          // 差し: 1号艇が外へ流れ、後ろから内側へ差し込む
-    if (k === 2) { atk(j, RP.makuriJ, 2); set(1, RP.makuri1); rest([1, j], RP.rs2, j); }        // まくり: 外から全速で回り込み、内側の艇を押さえて前へ出る
-    if (k === 3) { const kk = j - 1; atk(kk, RP.mzK, 2); set(1, RP.mz1); atk(j, RP.mzJ, 3); rest([1, kk, j], RP.rs3, j); }   // まくり差し: 1つ内側の艇がまくり、その内側の隙間へ差し込む
+    // ほかの艇の動き: スリットの出幅と、内側の隣の艇の動き(旋回=T/落として回る=D)から決める。攻める艇の動きは、場面(k,j)で決まる。
+    const casc = (skip, forced, j, rs) => {
+      const C = RP.CS, sg = x => 1 / (1 + Math.exp(-x)), st = Object.assign({}, forced);
+      const lead = c => Math.min(...sts.slice(0, c - 1)) - sts[c - 1], sk = race.sk || {};
+      for (let c = 2; c <= 6; c++) {
+        if (st[c]) continue;
+        const L = lead(c); let z = (L - (c === 2 ? C.t2 : C.t3)) / C.s + C.ks * ((sk.turn || [])[c - 1] || 0);
+        if (c >= 3) z += st[c - 1] === 'T' ? -C.nbT * (L < C.big ? 1 : 0.3) : C.nbD;
+        if (j && c < j && k >= 2) z = -9;                      // 捲りで外から攻められる内側の艇は、押さえられて落とす側
+        st[c] = rng() < sg(z) ? 'T' : 'D';
+      }
+      // 半径は、これまでどおり「内側から順に間隔をとる」。旋回する艇は外へ大きく、落とす艇はそのまま。速さも状態で変える
+      let ri = rs.in, ro = rs.out;
+      boats.forEach(b => {
+        if (skip.includes(b.c)) return;
+        const c = b.c, T = st[c] === 'T', inside = c < j, gap = rs.gap + (T ? C.Tw : 0);
+        if (inside) { b.r0 = b.r1 = ri; ri += gap; if (rs.dx) b.dx = rs.dx; } else { b.r0 = b.r1 = ro; ro += gap; }
+        const sl0 = (inside && rs.sl) ? rs.sl : 1;
+        b.sl = T ? sl0 * C.Tsl + C.ssl * ((sk.turn || [])[c - 1] || 0) : sl0 * C.Dsl + C.ssl * ((sk.drop || [])[c - 1] || 0);
+        b.m += T ? C.Tm : 0; b.xb = T ? C.Txb : 14;
+      });
+      boats.state = st;
+    };
+    if (k === 0 || k === 4) { set(1, Object.assign({}, RP.nige1, k === 4 ? { sl: 0.8 } : {})); casc([1], { 1: 'N' }, 0, { in: 8.4, out: 8.4, gap: 3.8 }); }
+    if (k === 1) { set(1, RP.sashi1); atk(j, RP.sashiJ, 2); casc([1, j], { 1: 'N', [j]: 'D' }, j, RP.rs1); }          // 差し: 1号艇が外へ流れ、後ろから内側へ差し込む
+    if (k === 2) { atk(j, RP.makuriJ, 2); set(1, RP.makuri1); casc([1, j], { 1: 'N', [j]: 'T' }, j, RP.rs2); }        // まくり: 外から全速で回り込み、内側の艇を押さえて前へ出る
+    if (k === 3) { const kk = j - 1; atk(kk, RP.mzK, 2); set(1, RP.mz1); atk(j, RP.mzJ, 3); casc([1, kk, j], { 1: 'N', [kk]: 'T', [j]: 'D' }, j, RP.rs3); }   // まくり差し: 1つ内側の艇がまくり、その内側の隙間へ差し込む
+    { // 巧さ: 捲りが上手い選手は旋回しても速度が落ちにくく、差しが上手い選手はロスなく落として差し込む(z=選手の得意度。平均0)
+      const sk = race.sk || {}, cz = v => Math.max(-1.5, Math.min(1.5, v || 0)), tz = c => cz((sk.turn || [])[c - 1]), dz = c => cz((sk.drop || [])[c - 1]), ss = RP.CS.ssl;
+      if (k === 2) boats[j - 1].sl += ss * tz(j);
+      if (k === 1) boats[j - 1].sl += ss * dz(j);
+      if (k === 3) { boats[j - 2].sl += ss * tz(j - 1); boats[j - 1].sl += ss * dz(j); }
+    }
     boats.forEach((b, i) => {
       const y0 = laneY(b.c); b.path = mkPath(y0, b.r0, b.r1, b.pre, b.xb); b.i = 0; b.x = XS + 17 * (-1.5 - b.st); b.dxp = 0; b.y = y0; b.th = 0; b.v = 17;
       b.trail = []; b.hit = 0; b.rmin = 99; b.wake = 0; let bd = 1e9; b.path.P.forEach((p, n) => { const d = Math.hypot(p[0] - b.x, p[1] - b.y); if (d < bd) { bd = d; b.i = n; } });
