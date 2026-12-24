@@ -280,12 +280,13 @@ function rankCard(r, ex) {
 let SKAVG = null;
 function skillOf(r) {
   if (!SKAVG) {
-    const a = {}; D.today.races.forEach(x => x.boats.forEach(b => { const p = b.p || [0, 0, 0, 0], o = a[b.boat] || (a[b.boat] = { n: 0, t: 0, d: 0 }); o.n++; o.t += (p[2] || 0) + (p[3] || 0); o.d += p[1] || 0; }));
+    const a = {}; D.today.races.forEach(x => x.boats.forEach(b => { const p = b.p || [0, 0, 0, 0], o = a[b.boat] || (a[b.boat] = { n: 0, t: 0, d: 0, g: 0 }); o.n++; o.t += (p[2] || 0) + (p[3] || 0); o.d += p[1] || 0; o.g += p[0] || 0; }));
     SKAVG = a;
   }
   const z = (v, m) => m > 0 && v > 0 ? Math.max(-2, Math.min(2, Math.log(v / m) / 0.45)) : 0, sorted = r.boats.slice().sort((x, y) => x.boat - y.boat);
   return { turn: sorted.map(b => { const o = SKAVG[b.boat], p = b.p || [0, 0, 0, 0]; return z((p[2] || 0) + (p[3] || 0), o ? o.t / o.n : 0); }),
-           drop: sorted.map(b => { const o = SKAVG[b.boat], p = b.p || [0, 0, 0, 0]; return z(p[1] || 0, o ? o.d / o.n : 0); }) };
+           drop: sorted.map(b => { const o = SKAVG[b.boat], p = b.p || [0, 0, 0, 0]; return z(p[1] || 0, o ? o.d / o.n : 0); }),
+           nige: sorted.map(b => { const o = SKAVG[b.boat], p = b.p || [0, 0, 0, 0]; return z(p[0] || 0, o ? o.g / o.n : 0); }) };
 }
 
 function pageHome() {
