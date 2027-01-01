@@ -85,7 +85,7 @@ const SIM = (() => {
         b.sl = T ? sl0 * C.Tsl + C.ssl * ((sk.turn || [])[c - 1] || 0) : sl0 * C.Dsl + C.ssl * ((sk.drop || [])[c - 1] || 0);
         b.m += T ? C.Tm : 0; b.xb = T ? C.Txb : 14;
       });
-      boats.state = st;
+      boats.state = st; if (k === 1 && j === 2) boats[1].cap = 9;
     };
     if (k === 0 || k === 4) { set(1, Object.assign({}, RP.nige1, k === 4 ? { sl: 0.8 } : {})); casc([1], { 1: 'N' }, 0, { in: 8.4, out: 8.4, gap: 3.8 }); }
     if (k === 1) { set(1, RP.sashi1); atk(j, RP.sashiJ, 2); casc([1, j], { 1: 'N', [j]: 'D' }, j, RP.rs1); }          // 差し: 1号艇が外へ流れ、後ろから内側へ差し込む
@@ -134,6 +134,7 @@ const SIM = (() => {
       const rp = ramp(b.x), rr = Math.min(b.path.R[Math.min(bi + 8, P.length - 1)], b.path.R[Math.min(bi + 26, P.length - 1)]);
       let vt = VMAX * (1 + Math.min(b.m - 1, 0.1) * rp * (1 - b.wake)) * (1 - 0.22 * b.wake) * slow;   // 引き波の中では、速さの上乗せも効かず、最大2割ほど落ちる
       if (rr < 90) vt = Math.min(vt, (12 + 0.5 * rr) * (1 + (b.sl - 1) * rp) * (1 - 0.012 * (wx ? wx.wave : 0)));
+      if (b.cap && rr < 90) vt = Math.min(vt, b.cap);   // 2号艇の差し: しっかり落として小回り
       if (T < 0) vt = Math.min(vt, 17);
       b.v += clamp(vt - b.v, -12 * dt, 8 * dt);
       const wmax = 28 / Math.max(b.v, 6); b.th += clamp(12 * da * dt, -wmax * dt, wmax * dt);
