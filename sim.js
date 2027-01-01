@@ -85,7 +85,7 @@ const SIM = (() => {
         b.sl = T ? sl0 * C.Tsl + C.ssl * ((sk.turn || [])[c - 1] || 0) : sl0 * C.Dsl + C.ssl * ((sk.drop || [])[c - 1] || 0);
         b.m += T ? C.Tm : 0; b.xb = T ? C.Txb : 14;
       });
-      boats.state = st; boats.forEach(b => { b.al = st[b.c] === 'T' ? RP.CS.alT : 1; });
+      boats.state = st; boats.forEach(b => { b.md = st[b.c]; });
     };
     if (k === 0 || k === 4) { set(1, Object.assign({}, RP.nige1, k === 4 ? { sl: 0.8 } : {})); casc([1], { 1: 'N' }, 0, { in: 8.4, out: 8.4, gap: 3.8 }); }
     if (k === 1) { set(1, RP.sashi1); atk(j, RP.sashiJ, 2); casc([1, j], { 1: 'N', [j]: 'D' }, j, RP.rs1); }          // 差し: 1号艇が外へ流れ、後ろから内側へ差し込む
@@ -135,8 +135,11 @@ const SIM = (() => {
     const vfree = clamp(20.2 + 6 * (b.m - 1), 18.5, 21.5) * u, f = clamp(0.75 + 0.25 * b.sl, 0.7, 1.05) * u * (1 - 0.012 * (wave || 0));
     let s = b.s0, v = 17, t = -1.5; const S = [], V = [];
     while (t < 16 && s < end) {
-      const i = Math.min(n - 1, Math.floor(s / 0.5)); let tg = vfree;
-      for (let k = i; k < Math.min(n, i + 30); k += 2) if (R[k] < 90) tg = Math.min(tg, vArc(R[k], f, b.al));
+      // 旋回中の速さは動きで決める(旋回=保つ、落として回る=はっきり落とす)。勝つ艇の調整(u)は旋回の後半から先だけ
+      const i = Math.min(n - 1, Math.floor(s / 0.5)), mid = (b.path.arc0 + b.path.arc1) / 2;
+      let rr = 99; for (let k = i; k < Math.min(n, i + 30); k++) rr = Math.min(rr, R[k]); const turning = s * 2 < b.path.arc1 && rr < 90;
+      let tg = i < mid ? vfree / u : vfree;   // 旋回前は全艇そろえる
+      if (turning) tg = (b.md === 'T' ? clamp(Math.sqrt(24.6 * rr), 17, 20.5) : b.md === 'D' ? 11 : 13.5) * clamp(0.9 + 0.1 * b.sl, 0.94, 1.06) * (1 - 0.012 * (wave || 0));
       if (t < 0) tg = Math.min(tg, 17); else if (lagF && t < 1.6) tg *= 1 - lagF;
       v += clamp(tg - v, -9 * DT, 5.5 * DT); s += v * DT; S.push(s); V.push(v); t += DT;
     }
@@ -166,7 +169,7 @@ const SIM = (() => {
     for (let round = 0; round < 10; round++) {
       boats.forEach(x => { if (x !== wb) x.pl = plan(x, 1, x.lag, boats.wave); });
       const best = Math.min(...boats.filter(x => x !== wb).map(x => x.pl.fin));
-      let lo = 0.8, hi = 1.3, u = 1;
+      let lo = 0.95, hi = 1.45, u = 1;
       for (let it = 0; it < 14; it++) { u = (lo + hi) / 2; wb.pl = plan(wb, u, wb.lag, boats.wave); if (best - wb.pl.fin > target) hi = u; else lo = u; }
       wb.pl = plan(wb, u = (lo + hi) / 2, wb.lag, boats.wave); boats.u = u; timeline(boats);
       const g = minGap(boats); boats.gap = g[0];
