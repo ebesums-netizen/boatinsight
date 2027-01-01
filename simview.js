@@ -71,11 +71,11 @@ const SIMVIEW = (() => {
     const show = () => { $('.pm').innerHTML = '<b>データから出した展開の確率</b>' + (wx ? '<div class="mut">朝の状態</div>' + bars(race0.P) + '<div class="mut">展示後</div>' : '') + bars(Pnow()); };
     const start = (nw, play = true) => {
       playing = play; $('.b1').textContent = play ? '▶ もう一度' : '▶ スタート';
-      if (nw || !sc) sc = SIM.scenario(race0, rng, null, ratio);
+      if (nw || !sc) sc = (!window.BI_RAND && SIM.pred(race0, ratio)) || SIM.scenario(race0, rng, null, ratio);
       if (nw) seed++;
       run = SIM.run(race0, sc, SIM.mulberry(seed * 7919), wx); sparks = []; last = 0; $('.res').textContent = '';
       const f3 = t => '.' + String(Math.round(t * 100)).padStart(2, '0');
-      $('.sc').innerHTML = '今回のスタート(スリット): ' + sc.sts.map((t, i) => (i + 1) + '号艇 ' + f3(t)).join(' ・ ') + '<br>このスリットから選ばれた展開: ' + (sc.k === 0 ? '1号艇の逃げ' : sc.k === 4 ? 'その他(抜き・恵まれ)' : sc.j + '号艇の' + NAMES[sc.k]) + '<br>各艇の動き: ' + [1, 2, 3, 4, 5, 6].map(c => c + '号艇 ' + ({ N: '通常', T: '旋回', D: '落として回る' }[(run.boats.state || {})[c]] || '通常')).join(' ・ ');
+      $('.sc').innerHTML = '今回のスタート(スリット): ' + sc.sts.map((t, i) => (i + 1) + '号艇 ' + f3(t)).join(' ・ ') + '<br>' + (sc.pred ? '着順予想どおりの展開' : 'このスリットから選ばれた展開') + ': ' + (sc.k === 0 ? '1号艇の逃げ' : sc.k === 4 ? 'その他(抜き・恵まれ)' : sc.j + '号艇の' + NAMES[sc.k]) + '<br>各艇の動き: ' + [1, 2, 3, 4, 5, 6].map(c => c + '号艇 ' + ({ N: '通常', T: '旋回', D: '落として回る' }[(run.boats.state || {})[c]] || '通常')).join(' ・ ');
       cam = { x: -62, y: 21, s: 6.2 };
       if (!play) $('.sc').textContent = '「▶ スタート」を押すと始まります。';
     };
@@ -92,7 +92,7 @@ const SIMVIEW = (() => {
       }
       draw(g, 800, 440, run, cam, sparks, run ? run.T() : 0); requestAnimationFrame(loop);
     }
-    $('.b1').onclick = () => start(false); $('.b2').onclick = () => start(true);
+    $('.b1').onclick = () => start(false); $('.b2').onclick = () => { window.BI_RAND = true; start(true); window.BI_RAND = false; };
     const apply = play => {
       const tn = [...root.querySelectorAll('.tn')].map(e => parseFloat(e.value)), ok = tn.every(v => v > 0);
       wx = { v: String(venue), dir: '', wind: +$('.ww').value || 0, wave: +$('.wv').value || 0 };
