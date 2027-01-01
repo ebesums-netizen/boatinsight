@@ -85,7 +85,7 @@ const SIM = (() => {
         b.sl = T ? sl0 * C.Tsl + C.ssl * ((sk.turn || [])[c - 1] || 0) : sl0 * C.Dsl + C.ssl * ((sk.drop || [])[c - 1] || 0);
         b.m += T ? C.Tm : 0; b.xb = T ? C.Txb : 14;
       });
-      boats.state = st; if (k === 1 && j === 2) boats[1].cap = 9;
+      boats.state = st;
     };
     if (k === 0 || k === 4) { set(1, Object.assign({}, RP.nige1, k === 4 ? { sl: 0.8 } : {})); casc([1], { 1: 'N' }, 0, { in: 8.4, out: 8.4, gap: 3.8 }); }
     if (k === 1) { set(1, RP.sashi1); atk(j, RP.sashiJ, 2); casc([1, j], { 1: 'N', [j]: 'D' }, j, RP.rs1); }          // 差し: 1号艇が外へ流れ、後ろから内側へ差し込む
@@ -111,9 +111,6 @@ const SIM = (() => {
       boats.forEach(b => { const c = b.c, z = c === 1 ? cz((sk.nige || [])[0]) : st[c] === 'T' ? cz((sk.turn || [])[c - 1]) : cz((sk.drop || [])[c - 1]);
         if (!(b.r0 > 0)) return; b.r0 = Math.max(C.rmin, b.r0 - C.rk * z); b.r1 = Math.max(C.rmin, b.r1 - C.rk * z * 0.7); });
     }
-    if (k === 2 && j === 3) { // 3号艇のまくり(鳴門2Rの映像に合わせた動き)
-      const V = [[4,4,8,"D",0.86],[7,7,6,"D",0.78],[8,8,0,"T"],[5.5,5.5,8,"D",0.8],[5,4,6,"D",0.9],[9.5,9.5,0,"T",1.1]]; boats.forEach(q => { const v = V[q.c - 1]; q.r0 = v[0]; q.r1 = v[1]; q.cap = v[2] || 0; boats.state[q.c] = v[3]; if (v[4]) q.m = v[4]; q.free = q.c === 3 || q.c === 6 || q.c === 4; });
-    }
     boats.forEach((b, i) => {
       const y0 = laneY(b.c); b.path = mkPath(y0, b.r0, b.r1, b.pre, b.xb); b.i = 0; b.x = XS + 17 * (-1.5 - b.st); b.dxp = 0; b.y = y0; b.th = 0; b.v = 17;
       b.trail = []; b.hit = 0; b.rmin = 99; b.wake = 0; let bd = 1e9; b.path.P.forEach((p, n) => { const d = Math.hypot(p[0] - b.x, p[1] - b.y); if (d < bd) { bd = d; b.i = n; } });
@@ -129,7 +126,6 @@ const SIM = (() => {
         const fx = -dx, fy = -dy, ahead = fx * Math.cos(b.th) + fy * Math.sin(b.th), side = -fx * Math.sin(b.th) + fy * Math.cos(b.th);
         if (d < 9 && ahead > 0 && Math.abs(side) < 3.6) { steer += (side > 0 ? -1 : 1) * (1 - d / 9); slow = Math.min(slow, d < 7 ? 0.5 + 0.06 * d : 0.95); }   // 前に入られると、ぶつからないよう大きく減速(押さえ込まれる)  // 前の艇を避ける
       }
-      if (b.free) { pen = 0; steer = 0; slow = 1; }
       b.wake = Math.min(pen, 1);
       const P = b.path.P; let bi = b.i, bd = 1e9;
       for (let i = b.i; i < Math.min(P.length, b.i + 80); i++) { const d = Math.hypot(P[i][0] - b.x, P[i][1] - b.y); if (d < bd) { bd = d; bi = i; } }
@@ -138,7 +134,6 @@ const SIM = (() => {
       const rp = ramp(b.x), rr = Math.min(b.path.R[Math.min(bi + 8, P.length - 1)], b.path.R[Math.min(bi + 26, P.length - 1)]);
       let vt = VMAX * (1 + Math.min(b.m - 1, 0.1) * rp * (1 - b.wake)) * (1 - 0.22 * b.wake) * slow;   // 引き波の中では、速さの上乗せも効かず、最大2割ほど落ちる
       if (rr < 90) vt = Math.min(vt, (12 + 0.5 * rr) * (1 + (b.sl - 1) * rp) * (1 - 0.012 * (wx ? wx.wave : 0)));
-      if (b.cap && rr < 90) vt = Math.min(vt, b.cap);   // 2号艇の差し: しっかり落として小回り
       if (T < 0) vt = Math.min(vt, 17);
       b.v += clamp(vt - b.v, -12 * dt, 8 * dt);
       const wmax = 28 / Math.max(b.v, 6); b.th += clamp(12 * da * dt, -wmax * dt, wmax * dt);
@@ -161,7 +156,6 @@ const SIM = (() => {
       let pri, yld;
       if (frac < 1 / 3) { pri = sa >= sb ? a : b; yld = pri === a ? b : a; }          // 舳先だけ: 前の艇が優先
       else { pri = rho(a) <= rho(b) ? a : b; yld = pri === a ? b : a; }               // 3分の1以上: 内側の艇が優先
-      if (yld.free && !pri.free) { const t = pri; pri = yld; yld = t; }
       let nx = yld.x - pri.x, ny = yld.y - pri.y; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
       const push = 2 * RW - dm + 0.05; yld.x += nx * push; yld.y += ny * push;        // 押し出されるのは譲る側だけ
       const vn = yld.vx * (-nx) + yld.vy * (-ny); if (vn > 0) { yld.vx += nx * vn; yld.vy += ny * vn; }
@@ -174,9 +168,62 @@ const SIM = (() => {
     if (w.c !== 1) lab = w.rmin > b1.rmin + 1.5 ? 'まくり' : w.rmin < b1.rmin - 0.5 ? '差し' : 'まくり差し';
     return { win: w.c, lab, order: o.map(x => x.c) };
   }
+  // ===== 役割ごとの走り方。スリットの形から始め、指定の着順で入線するように直線の速さを合わせる =====
+  function roles(sc) {            // 艇ごとに [入口の半径, 出口の半径, 旋回の速さ, 動き]
+    const k = sc.k === 4 ? 0 : sc.k, j = k === 0 ? 1 : sc.j, R = {}; let out = 0;
+    for (let c = 1; c <= 6; c++) {
+      let v;
+      if (k === 0) v = c === 1 ? [6, 6, 14, 'N'] : c === 2 ? [4.5, 4.5, 10, 'D'] : [10 + 3.5 * (c - 3), 10 + 3.5 * (c - 3), 17, 'T'];
+      else if (k === 1) v = c === j ? [4.8, 3.8, 9, 'D'] : c === 1 ? [8, 11, 13.5, 'N'] : [12.5 + 3.5 * out, 12.5 + 3.5 * out++, 17, 'T'];
+      else if (k === 2) v = c === j ? [15, 15, 20.5, 'T'] : c < j ? [6 + 3 * (c - 1), 6 + 3 * (c - 1), 11, 'D'] : [18.5 + 3.5 * out, 18.5 + 3.5 * out++, 17, 'T'];
+      else { const a = 10.5 + 3 * (j - 2); v = c === j ? [a, 3.8, 12.5, 'D'] : c < j ? [7.5 + 3 * (c - 1), 8.5 + 3 * (c - 1), 12, 'D'] : [a + 3.5 + 3.5 * out, a + 3.5 + 3.5 * out++, 17, 'T']; }
+      R[c] = v;
+    }
+    return { R, k, j };
+  }
   function run(race, sc, rng, wx) {
-    const boats = setup(race, sc, rng); let T = -1.5, done = false, res = null, hits = 0;
-    return { boats, sc, T: () => T, hits: () => hits, tick(dt) { if (done) return; step(boats, dt, T, wx); T += dt; boats.forEach(b => { if (!b.dx) return; const p = sm(clamp((T - b.st) / DXT, 0, 1)); b.x += b.dx * (p - b.dxp); b.dxp = p; }); boats.forEach(b => { if (b.hit > 0.45) hits++; }); if (boats.some(b => rem(b) <= 0) || T > 16) { done = true; res = judge(boats); const want = sc.k === 0 || sc.k === 4 ? 1 : sc.j; res.ok = res.win === want; if (res.ok) res.lab = ['逃げ', '差し', 'まくり', 'まくり差し', '逃げ'][sc.k]; } }, done: () => done, res: () => res };
+    const DT = 1 / 60, X0 = XS - 40, { R, k, j } = roles(sc), wave = 1 - 0.012 * (wx ? wx.wave : 0);
+    const pw = (window_() && window_().w) || race.b.map(b => b[3].reduce((a, p) => a + p, 0));
+    const head = sc.pred || [j], order = head.concat([1, 2, 3, 4, 5, 6].filter(c => head.indexOf(c) < 0).sort((a, b) => pw[b - 1] - pw[a - 1]));
+    const boats = [1, 2, 3, 4, 5, 6].map(c => {
+      const [r0, r1, vt] = R[c], path = mkPath(laneY(c), r0, r1, 0.3, c === j && k === 1 ? 30 : 14), st = sc.sts[c - 1];
+      return { c, st, path, vt: vt * wave, x: XS + 17 * (-1.5 - st), y: laneY(c), th: 0, v: 17, wake: 0, hit: 0 };
+    });
+    boats.state = {}; boats.forEach(b => boats.state[b.c] = R[b.c][3]);
+    const plan = (b, q) => {      // q が大きいほど遅い(直線の速さ→入りの遅れの順に調整)
+      const P = b.path, end = (P.arc1 + 120) * 0.5, vout = 22.5 - 6.5 * Math.min(q, 1), boost = 1 + Math.max(-q, 0) * 0.25, lag = Math.max(q - 1, 0) * 0.4;
+      let s = b.x - X0, v = 17, t = -1.5; const S = [s], V = [v];
+      while (s < end && t < 30) {
+        const i = Math.floor(s * 2); let turn = false; for (let m = i; m < i + 20 && m <= P.arc1; m++) if (P.R[m] < 90) { turn = true; break; }
+        const after = i > P.arc0 + (P.arc1 - P.arc0) * 0.6;
+        let tg = turn ? Math.min(20.5, b.vt * boost) : i > P.arc1 ? vout : 21 * (1 - lag); if (t < 0) tg = 17;
+        v += Math.max(-12 * DT, Math.min((after ? 5 : 6) * DT, tg - v)); s += v * DT; t += DT; S.push(s); V.push(v);
+      }
+      return { S, V, fin: t };
+    };
+    const base = plan(boats[order[0] - 1], 0).fin;   // 勝つ艇は役割どおりの速さのまま。ほかの艇を合わせる
+    order.forEach((c, n) => { const b = boats[c - 1]; let lo = n ? -1.6 : 0, hi = n ? 3 : 0; for (let i = 0; i < 16; i++) { const q = (lo + hi) / 2; if (plan(b, q).fin < base + 0.25 * n) lo = q; else hi = q; } b.pl = plan(b, (lo + hi) / 2); });
+    const end = boats[order[0] - 1].pl.fin;
+    let T = -1.5, n = 0, done = false, res = null, hits = 0;
+    return { boats, sc, T: () => T, hits: () => hits, done: () => done, res: () => res, tick(dt) {
+      if (done) return; T += dt; const to = Math.round((T + 1.5) / DT);
+      for (; n < to; n++) boats.forEach(b => {
+        const P = b.path.P, i = Math.min(n, b.pl.S.length - 1), f = Math.min(P.length - 8, b.pl.S[i] * 2), a = Math.floor(f), u = f - a;
+        b.x = P[a][0] + (P[a + 1][0] - P[a][0]) * u; b.y = P[a][1] + (P[a + 1][1] - P[a][1]) * u; b.v = b.pl.V[i];
+        const p = P[Math.max(0, a - 2)], nx = P[a + 5]; let d = Math.atan2(nx[1] - p[1], nx[0] - p[0]) - b.th; d = Math.atan2(Math.sin(d), Math.cos(d)); b.th += Math.max(-4 * DT, Math.min(4 * DT, d));
+        b.vx = b.v * Math.cos(b.th); b.vy = b.v * Math.sin(b.th);
+      });
+      if (boats.some((a, i) => boats.some((b, m) => m > i && Math.hypot(a.x - b.x, a.y - b.y) < 2.2))) hits++;
+      if (T >= end) { done = true; res = { win: order[0], lab: ['逃げ', '差し', 'まくり', 'まくり差し'][k], order: order.slice(), ok: true }; }
+    } };
+  }
+  const window_ = () => (typeof window !== 'undefined' ? window.BI_PRED : null);
+  // 着順予想どおりの展開(スリットは各選手の平均ST)
+  function pred(race, ratio) {
+    const p = window_(); if (!p) return null;
+    const j = p.tri[0], sts = race.b.map((b, i) => b[2] + flate(i, b[6])); let k = 0;
+    if (j !== 1) k = weights(race, sts, ratio).filter(o => o.j === j && o.k >= 1 && o.k <= 3).sort((a, b) => b.w - a.w)[0].k;
+    return { k, j, sts, pred: p.tri.slice() };
   }
   function many(race, n, seed, wx, ratio) {
     const rng = mulberry(seed), cnt = { '逃げ': 0, '差し': 0, 'まくり': 0, 'まくり差し': 0, '狙い': { '逃げ': 0, '差し': 0, 'まくり': 0, 'まくり差し': 0, 'その他': 0 } }; let hit = 0;
@@ -198,6 +245,6 @@ const SIM = (() => {
     }
     const s = P.reduce((a, b) => a + b, 0); return P.map(p => p / s);
   }
-  return { flate, run, scenario, many, mulberry, laneY, adjust, XS, weights, sampleST, calib, calib2 };
+  return { pred, flate, run, scenario, many, mulberry, laneY, adjust, XS, weights, sampleST, calib, calib2 };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, STM, RP, CAL };
