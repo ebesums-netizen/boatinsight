@@ -111,6 +111,9 @@ const SIM = (() => {
       boats.forEach(b => { const c = b.c, z = c === 1 ? cz((sk.nige || [])[0]) : st[c] === 'T' ? cz((sk.turn || [])[c - 1]) : cz((sk.drop || [])[c - 1]);
         if (!(b.r0 > 0)) return; b.r0 = Math.max(C.rmin, b.r0 - C.rk * z); b.r1 = Math.max(C.rmin, b.r1 - C.rk * z * 0.7); });
     }
+    if (k === 2 && j === 3) { // 3号艇のまくり(鳴門2Rの映像に合わせた動き)
+      const V = [[4,4,8,"D",0.86],[7,7,6,"D",0.78],[8,8,0,"T"],[5.5,5.5,8,"D",0.8],[5,4,6,"D",0.9],[9.5,9.5,0,"T",1.1]]; boats.forEach(q => { const v = V[q.c - 1]; q.r0 = v[0]; q.r1 = v[1]; q.cap = v[2] || 0; boats.state[q.c] = v[3]; if (v[4]) q.m = v[4]; q.free = q.c === 3 || q.c === 6 || q.c === 4; });
+    }
     boats.forEach((b, i) => {
       const y0 = laneY(b.c); b.path = mkPath(y0, b.r0, b.r1, b.pre, b.xb); b.i = 0; b.x = XS + 17 * (-1.5 - b.st); b.dxp = 0; b.y = y0; b.th = 0; b.v = 17;
       b.trail = []; b.hit = 0; b.rmin = 99; b.wake = 0; let bd = 1e9; b.path.P.forEach((p, n) => { const d = Math.hypot(p[0] - b.x, p[1] - b.y); if (d < bd) { bd = d; b.i = n; } });
@@ -126,6 +129,7 @@ const SIM = (() => {
         const fx = -dx, fy = -dy, ahead = fx * Math.cos(b.th) + fy * Math.sin(b.th), side = -fx * Math.sin(b.th) + fy * Math.cos(b.th);
         if (d < 9 && ahead > 0 && Math.abs(side) < 3.6) { steer += (side > 0 ? -1 : 1) * (1 - d / 9); slow = Math.min(slow, d < 7 ? 0.5 + 0.06 * d : 0.95); }   // 前に入られると、ぶつからないよう大きく減速(押さえ込まれる)  // 前の艇を避ける
       }
+      if (b.free) { pen = 0; steer = 0; slow = 1; }
       b.wake = Math.min(pen, 1);
       const P = b.path.P; let bi = b.i, bd = 1e9;
       for (let i = b.i; i < Math.min(P.length, b.i + 80); i++) { const d = Math.hypot(P[i][0] - b.x, P[i][1] - b.y); if (d < bd) { bd = d; bi = i; } }
@@ -157,6 +161,7 @@ const SIM = (() => {
       let pri, yld;
       if (frac < 1 / 3) { pri = sa >= sb ? a : b; yld = pri === a ? b : a; }          // 舳先だけ: 前の艇が優先
       else { pri = rho(a) <= rho(b) ? a : b; yld = pri === a ? b : a; }               // 3分の1以上: 内側の艇が優先
+      if (yld.free && !pri.free) { const t = pri; pri = yld; yld = t; }
       let nx = yld.x - pri.x, ny = yld.y - pri.y; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
       const push = 2 * RW - dm + 0.05; yld.x += nx * push; yld.y += ny * push;        // 押し出されるのは譲る側だけ
       const vn = yld.vx * (-nx) + yld.vy * (-ny); if (vn > 0) { yld.vx += nx * vn; yld.vy += ny * vn; }
