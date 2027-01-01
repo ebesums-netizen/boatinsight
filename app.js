@@ -261,7 +261,7 @@ function p2Box(r) {
 let CURX;   // いま着順予想に反映している展示データ(更新時に作り直すため)
 function rankCard(r, ex) {
   const m = r.rk; if (!m) return '';
-  const x = ex ? exRank(r, ex) : m;
+  const x = ex ? exRank(r, ex) : m; window.BI_PRED = { w: x.w, tri: x.tri };
   const bs = r.boats.slice().sort((a, b) => a.boat - b.boat), t = aimTier(r);
   const bars = bs.map((b, i) => `<div class="row" style="gap:8px;margin:5px 0">${bt(b.boat)}<div class="col" style="flex:1"><div class="row sp"><span>${esc(b.name)}</span><b>${ex ? `<span class="mut">朝 ${Math.round(m.w[i] * 100)}% → </span>` : ''}${Math.round(x.w[i] * 100)}%</b></div>
       <div style="height:8px;border-radius:4px;background:var(--line)"><i style="display:block;height:100%;width:${(x.w[i] * 100).toFixed(1)}%;background:var(--acc);border-radius:4px"></i></div></div></div>`).join('');
