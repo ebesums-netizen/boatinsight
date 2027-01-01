@@ -121,6 +121,9 @@ const SIM = (() => {
     { // 旋回の線(半径)は最低でも約3mあける
       let prev = -9; boats.slice().sort((a, b) => (a.r0 + a.r1) - (b.r0 + b.r1)).forEach(b => { const need = prev + RP.CS.rgap; if (b.r0 < need) { const d = need - b.r0; b.r0 += d; b.r1 += d; } prev = b.r0; });
     }
+    if (k === 1) { // 差し: 全速ターンの艇が大きくなりすぎないよう、1号艇のすぐ外から並べる
+      let r = 13; boats.forEach(q => { if (q.c === 1) { q.r0 = 7.5; q.r1 = 8; } else if (q.c === j) { q.r0 = 4.8; q.r1 = 4; } else { q.r0 = q.r1 = r; r += 3; } });
+    }
     boats.forEach((b, i) => {
       const y0 = laneY(b.c); b.path = mkPath(y0, b.r0, b.r1, b.pre, b.xb); b.i = 0; b.x = XS + 17 * (-1.5 - b.st); b.dxp = 0; b.y = y0; b.th = 0; b.v = 17;
       b.trail = []; b.hit = 0; b.rmin = 99; b.wake = 0; let bd = 1e9; b.path.P.forEach((p, n) => { const d = Math.hypot(p[0] - b.x, p[1] - b.y); if (d < bd) { bd = d; b.i = n; } });
@@ -138,10 +141,10 @@ const SIM = (() => {
       // 旋回中の速さは動きで決める(旋回=保つ、落として回る=はっきり落とす)。勝つ艇の調整(u)は旋回の後半から先だけ
       const i = Math.min(n - 1, Math.floor(s / 0.5)), mid = (b.path.arc0 + b.path.arc1) / 2;
       let rr = 99; for (let k = i; k < Math.min(n, i + 30); k++) rr = Math.min(rr, R[k]); const turning = s * 2 < b.path.arc1 && rr < 90;
-      let tg = i < mid ? vfree / u : vfree;   // 旋回前は全艇そろえる
-      if (turning) tg = (b.md === 'T' ? clamp(Math.sqrt(24.6 * rr), 17, 20.5) : b.md === 'D' ? 11 : 13.5) * clamp(0.9 + 0.1 * b.sl, 0.94, 1.06) * (1 - 0.012 * (wave || 0));
+      let tg = i < mid ? vfree / u : Math.min(vfree, b.md === 'T' ? 30 : 22);   // 旋回前は全艇そろえる
+      if (turning) tg = (b.md === 'T' ? clamp(Math.sqrt(30 * rr), 18.5, 20.5) : b.md === 'D' ? 10 : 13.5) * clamp(0.9 + 0.1 * b.sl, 0.94, 1.06) * (1 - 0.012 * (wave || 0));
       if (t < 0) tg = Math.min(tg, 17); else if (lagF && t < 1.6) tg *= 1 - lagF;
-      v += clamp(tg - v, -9 * DT, 5.5 * DT); s += v * DT; S.push(s); V.push(v); t += DT;
+      if (turning && b.md === 'D') b.slowed = 1; v += clamp(tg - v, -9 * DT, (b.md === 'D' && s * 2 > b.path.arc0 ? (b.won ? 4.5 : 3) : 5.5) * DT); s += v * DT; S.push(s); V.push(v); t += DT;
     }
     return { S, V, fin: S.length * DT - 1.5 };
   }
@@ -165,7 +168,7 @@ const SIM = (() => {
   }
   function build(boats, sc, rng) {
     boats.forEach(b => { b.s0 = b.i * 0.5; b.lag = 0; b.wake = 0; });
-    const win = (sc.k === 0 || sc.k === 4) ? 1 : sc.j, wb = boats[win - 1], target = 0.1 + 0.2 * rng();
+    const win = (sc.k === 0 || sc.k === 4) ? 1 : sc.j, wb = boats[win - 1]; boats.forEach(b => { b.won = b === wb; }); const target = 0.1 + 0.2 * rng();
     for (let round = 0; round < 10; round++) {
       boats.forEach(x => { if (x !== wb) x.pl = plan(x, 1, x.lag, boats.wave); });
       const best = Math.min(...boats.filter(x => x !== wb).map(x => x.pl.fin));
