@@ -7,9 +7,9 @@ const SIM = (() => {
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), sm = u => u * u * (3 - 2 * u), ramp = x => clamp((x + 30) / 25, 0, 1);
   const gauss = r => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(6.2831853 * r());
   function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-  function mkPath(y0, r0, r1, pre, xbOff) {                      // レーン → なめらかに円弧(半径は r0 から r1 へ変化)→ バックストレッチ
+  function mkPath(y0, r0, r1, pre, xbOff, slope) {                      // レーン → なめらかに円弧(半径は r0 から r1 へ変化)→ バックストレッチ
     const a0 = -pre, ax = r0 * Math.sin(a0), ay = r0 * Math.cos(a0), P = [], R = [];
-    const xb = Math.max(XS - 4, Math.min(ax - xbOff, -30, ax - Math.abs(ay - y0) / 0.20));   // 横へ動く角度の上限(スタートラインより手前では動かない)
+    const xb = Math.max(XS - 4, Math.min(ax - xbOff, -30, ax - Math.abs(ay - y0) / (slope || 0.20)));   // 横へ動く角度の上限(スタートラインより手前では動かない)
     for (let x = XS - 40; x < xb; x += 0.5) { P.push([x, y0]); R.push(99); }
     const nb = Math.ceil((ax - xb) / 0.5);
     for (let i = 0; i <= nb; i++) { const u = i / nb; P.push([xb + (ax - xb) * u, y0 + (ay - y0) * sm(u)]); R.push(99); }
@@ -188,9 +188,9 @@ const SIM = (() => {
     [order[1], order[2]].forEach((c, n) => { if (c === j && k) return; if (c === 1 && k === 0) return; R[c] = n ? [7.5, 7, 11.5, 'D'] : [5, 4.2, 10.5, 'D']; });
     const boats = [1, 2, 3, 4, 5, 6].map(c => {
       let [r0, r1, vt] = R[c]; const inside = order.indexOf(c) < 3, lim = laneY(c) - (inside ? 17 : 8);   // 一度に内へ寄せられる幅の上限
-      if (r0 < lim) { r1 = inside ? r1 : Math.max(r1, lim); r0 = lim; }
+      if (r0 < lim && !(inside && c > 2 && R[c][3] === 'D')) { r1 = inside ? r1 : Math.max(r1, lim); r0 = lim; }
       const path = mkPath(laneY(c), r0, r1, 0.3, c === j && k === 1 ? 30 : 14), st = sc.sts[c - 1];
-      return { c, st, path, slowTurn: R[c][3] === 'D', vt: vt * wave, x: XS + 17 * (-1.5 - st), y: laneY(c), th: 0, v: 17, wake: 0, hit: 0, trail: [], i: Math.floor((XS + 17 * (-1.5 - st) - X0) * 2) };
+      return { c, st, path, rr: [r0, r1], xo: c === j && k === 1 ? 30 : 14, slowTurn: R[c][3] === 'D', vt: vt * wave, x: XS + 17 * (-1.5 - st), y: laneY(c), th: 0, v: 17, wake: 0, hit: 0, trail: [], i: Math.floor((XS + 17 * (-1.5 - st) - X0) * 2) };
     });
     boats.state = {}; boats.forEach(b => { boats.state[b.c] = R[b.c][3]; b.ox = 0; b.oy = 0; b.tk = 0; b.slow = 1; });
     // たまに、隣の艇を弾く乱暴な選手がいる(弾かれるのは4着以下の艇)
@@ -212,14 +212,31 @@ const SIM = (() => {
       const b = boats[c - 1], S = b.pl.S, goal = (b.path.arc1 + 120) * 0.5 - 5.5 * n; let i = 0; while (i < S.length - 1 && S[i] < goal) i++;
       b.extra = n ? i - I0 - span : 0;
     });
+    const W = 0.6, dipAt = u => u < W ? Math.pow(Math.sin(Math.PI * u / W), 2) : 0;
+    const tkAt = (b, now) => { const u = Math.max(0, Math.min(1, now / end)); return I0 + now / DT + b.extra * u * u * (3 - 2 * u) - (b.dip || 0) * dipAt(u); };
+    const posAt = (b, now) => { const i = Math.max(0, Math.min(Math.floor(now < 0 ? (now + 1.5) / DT : tkAt(b, now)), b.pl.S.length - 1)), f = Math.min(b.path.P.length - 2, b.pl.S[i] * 2), a = Math.floor(f); return b.path.P[a]; };
+    // 内を差しに行く外の艇は、内側の艇が前に出るのを待って、その後ろを横切る(ぶつからない待ち方と寄せ方を選ぶ)
+    const cutters = boats.filter(b => b.c > 2 && order.indexOf(b.c) < 3 && b.slowTurn);
+    cutters.forEach(b => {
+      let best = null;
+      for (const slope of [0.2, 0.3, 0.45]) for (const dip of [0, 20, 35, 50, 65]) {
+        const [r0, r1] = b.rr; b.path = mkPath(laneY(b.c), r0, r1, 0.3, b.xo, slope); b.pl = plan(b, 0);
+        let i = 0; while (i < b.pl.S.length - 1 && b.pl.S[i] < (b.path.arc1 + 120) * 0.5 - 5.5 * order.indexOf(b.c)) i++;
+        b.extra = order[0] === b.c ? 0 : i - I0 - span; b.dip = dip;
+        let cost = dip * 0.02 + slope;
+        for (let t = 0; t < end; t += 0.1) { const p = posAt(b, t); boats.forEach(o => { if (o !== b) { const q = posAt(o, t), d = Math.hypot(p[0] - q[0], (p[1] - q[1]) * 1.6); if (d < 7) cost += 7 - d; } }); }
+        if (!best || cost < best.cost) best = { cost, path: b.path, pl: b.pl, extra: b.extra, dip };
+      }
+      Object.assign(b, best);
+    });
     let T = -1.5, n = 0, done = false, res = null, hits = 0;
     return { boats, sc, T: () => T, hits: () => hits, done: () => done, res: () => res, tick(dt) {
       if (done) return; T += dt; const to = Math.round((T + 1.5) / DT);
       for (; n < to; n++) {
         const now = n * DT - 1.5, top = order.slice(0, 3);
         boats.forEach(b => {
-          const u0 = Math.max(0, Math.min(1, now / end)), rate = 1 + b.extra / span * 6 * u0 * (1 - u0);
-          b.tk = now < 0 ? n : I0 + now / DT + b.extra * u0 * u0 * (3 - 2 * u0) - (b.lost || 0); if (b.slow < 1) b.lost = (b.lost || 0) + (1 - b.slow); b.slow = 1;
+          const rate = now < 0 ? 1 : Math.max(0.4, (tkAt(b, now + DT) - tkAt(b, now - DT)) / 2);
+          b.tk = now < 0 ? n : tkAt(b, now) - (b.lost || 0); if (b.slow < 1) b.lost = (b.lost || 0) + (1 - b.slow); b.slow = 1;
           const P = b.path.P, i = Math.min(Math.floor(b.tk), b.pl.S.length - 1), f = Math.min(P.length - 8, b.pl.S[i] * 2), a = Math.floor(f), u = f - a;
           b.ox *= 1 - 0.25 * DT; b.oy *= 1 - 0.25 * DT; b.hit = Math.max(0, b.hit - DT);
           b.x = P[a][0] + (P[a + 1][0] - P[a][0]) * u + b.ox; b.y = P[a][1] + (P[a + 1][1] - P[a][1]) * u + b.oy; b.v = b.pl.V[i] * rate; b.i = a;
@@ -231,7 +248,7 @@ const SIM = (() => {
         for (let i = 0; i < 6; i++) for (let m = i + 1; m < 6; m++) {
           const A = boats[i], B = boats[m], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.1;
           if (d >= 6) continue;
-          const low = order.indexOf(A.c) > order.indexOf(B.c) ? A : B, sg = low === B ? 1 : -1, push = (6 - d) * 7 * DT;
+          const back = cutters.find(q => (q === A || q === B) && (q === A ? A.x - B.x : B.x - A.x) * (q.th && Math.cos(q.th) < 0 ? 1 : -1) > 3), low = back || (order.indexOf(A.c) > order.indexOf(B.c) ? A : B), sg = low === B ? 1 : -1, push = (6 - d) * 7 * DT;
           const nx = -Math.sin(low.th), ny = Math.cos(low.th), side = (sg * (dx * nx + dy * ny) >= 0 ? 1 : -1) * push;   // 横へ離れる(前後の順は変えない)
           low.ox += nx * side; low.oy += ny * side; low.x += nx * side; low.y += ny * side;
           if (d < 4) { if (top.indexOf(low.c) < 0) low.slow = 0.75; A.hit = B.hit = 0.4; }
