@@ -3,13 +3,13 @@ const STM = {"c":[{"lead1":-0.1198,"mz":0.1188},{"d1":-0.0805,"dn":0.1478,"dmin"
 const RP = {"CS":{"Tw":1.5,"Tm":0.0,"Tsl":1.0,"Dsl":0.92,"Txb":30,"t2":0.07,"t3":0.03,"s":0.03,"nbT":1.8,"nbD":0.8,"big":0.15,"ks":0.5,"ssl":0.03,"sq0":0.08,"sq1":0.10,"sqr":2.0,"sqp":0.07,"rk":0.35,"rmin":3.4},"nige1":{"r0":4.6,"r1":4.4,"pre":0.3,"m":1.03,"sl":1},"sashi1":{"r0":9.932,"r1":11.955,"pre":0.3,"m":0.995,"sl":0.63,"xb":40,"dx":3},"sashiJ":{"r0":4.713,"r1":3.416,"pre":-0.148,"m":1.213,"dx":-6,"xb":5,"dxj":-1,"r0j":1.654,"r1j":0,"mj":0.011,"xbj":2.948},"makuriJ":{"r0":10.809,"r1":10.286,"pre":0,"m":1.241,"sl":1.061,"xb":16.149,"dx":3.265,"r0j":0.508,"r1j":-0.061,"mj":0.01,"xbj":-4,"dxj":0.022},"makuri1":{"r0":5.189,"r1":3.518,"pre":0.1,"m":0.844,"sl":0.4,"dx":-3.517},"mzK":{"r0":15,"r1":14.964,"pre":0.45,"m":1.266,"sl":1,"xb":18.724,"dx":3.666,"dxj":0,"r0j":2,"r1j":0,"mj":0.08,"xbj":0},"mz1":{"r0":9.592,"r1":8.14,"pre":0.3,"m":0.98,"sl":0.505,"xb":23.858,"dx":3},"mzJ":{"r0":3.455,"r1":3.3,"pre":-0.155,"m":1.156,"dx":-5.211,"xb":5,"dxj":-0.661,"r0j":0,"r1j":0,"mj":0,"xbj":0},"rs1":{"in":14.275,"out":21.198,"gap":3.665,"dx":0,"sl":0.669},"rs2":{"in":7.836,"out":20,"gap":3.176,"dx":-6,"sl":0.602},"rs3":{"in":15.424,"out":21.24,"gap":3.584,"dx":-4.321,"sl":0.607}};
 const CAL = { lam: 1, bias: [0.139, -0.059, -0.327, -0.073, 0, 0] };   // 3年分の実際の結果に合わせた補正(lam=STとモーターの効きの倍率、bias=決まり手ごとの偏り)
 const SIM = (() => {
-  const DXT = 1.2, VMAX = 21, XS = -55, RB = 1.35, LANE = 6.5, laneY = c => 5 + (c - 1) * LANE;
+  const DXT = 1.2, VMAX = 21, XS = -55, RB = 1.35, LANE = 8.5, laneY = c => 5 + (c - 1) * LANE;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), sm = u => u * u * (3 - 2 * u), ramp = x => clamp((x + 30) / 25, 0, 1);
   const gauss = r => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(6.2831853 * r());
   function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function mkPath(y0, r0, r1, pre, xbOff) {                      // レーン → なめらかに円弧(半径は r0 から r1 へ変化)→ バックストレッチ
     const a0 = -pre, ax = r0 * Math.sin(a0), ay = r0 * Math.cos(a0), P = [], R = [];
-    const xb = Math.max(XS - 4, Math.min(ax - xbOff, -30, ax - Math.abs(ay - y0) / 0.30));   // 横へ動く角度の上限(スタートラインより手前では動かない)
+    const xb = Math.max(XS - 4, Math.min(ax - xbOff, -30, ax - Math.abs(ay - y0) / 0.20));   // 横へ動く角度の上限(スタートラインより手前では動かない)
     for (let x = XS - 40; x < xb; x += 0.5) { P.push([x, y0]); R.push(99); }
     const nb = Math.ceil((ax - xb) / 0.5);
     for (let i = 0; i <= nb; i++) { const u = i / nb; P.push([xb + (ax - xb) * u, y0 + (ay - y0) * sm(u)]); R.push(99); }
@@ -186,10 +186,14 @@ const SIM = (() => {
     const pw = (window_() && window_().w) || race.b.map(b => b[3].reduce((a, p) => a + p, 0));
     const head = sc.pred || [j], order = head.concat([1, 2, 3, 4, 5, 6].filter(c => head.indexOf(c) < 0).sort((a, b) => pw[b - 1] - pw[a - 1]));
     const boats = [1, 2, 3, 4, 5, 6].map(c => {
-      const [r0, r1, vt] = R[c], path = mkPath(laneY(c), r0, r1, 0.3, c === j && k === 1 ? 30 : 14), st = sc.sts[c - 1];
+      let [r0, r1, vt] = R[c]; const lim = laneY(c) - (c === j && k ? 17 : 8);   // 一度に内へ寄せられる幅の上限
+      if (r0 < lim) { r1 = Math.max(r1, c === j && k ? r1 : lim); r0 = lim; }
+      const path = mkPath(laneY(c), r0, r1, 0.3, c === j && k === 1 ? 30 : 14), st = sc.sts[c - 1];
       return { c, st, path, vt: vt * wave, x: XS + 17 * (-1.5 - st), y: laneY(c), th: 0, v: 17, wake: 0, hit: 0, trail: [], i: Math.floor((XS + 17 * (-1.5 - st) - X0) * 2) };
     });
-    boats.state = {}; boats.forEach(b => boats.state[b.c] = R[b.c][3]);
+    boats.state = {}; boats.forEach(b => { boats.state[b.c] = R[b.c][3]; b.ox = 0; b.oy = 0; b.tk = 0; b.slow = 1; });
+    // たまに、隣の艇を弾く乱暴な選手がいる(弾かれるのは4着以下の艇)
+    const bumpAt = rng() < 0.25 ? 2.2 + rng() : 99; let bumped = null;
     const plan = (b, q) => {      // q が大きいほど遅い(直線の速さ→入りの遅れの順に調整)
       const P = b.path, end = (P.arc1 + 120) * 0.5, vout = 22.5 - 6.5 * Math.min(q, 1), boost = 1 + Math.max(-q, 0) * 0.25, lag = Math.max(q - 1, 0) * 0.4;
       let s = b.x - X0, v = 17, t = -1.5; const S = [s], V = [v];
@@ -207,13 +211,33 @@ const SIM = (() => {
     let T = -1.5, n = 0, done = false, res = null, hits = 0;
     return { boats, sc, T: () => T, hits: () => hits, done: () => done, res: () => res, tick(dt) {
       if (done) return; T += dt; const to = Math.round((T + 1.5) / DT);
-      for (; n < to; n++) boats.forEach(b => {
-        const P = b.path.P, i = Math.min(n, b.pl.S.length - 1), f = Math.min(P.length - 8, b.pl.S[i] * 2), a = Math.floor(f), u = f - a;
-        b.x = P[a][0] + (P[a + 1][0] - P[a][0]) * u; b.y = P[a][1] + (P[a + 1][1] - P[a][1]) * u; b.v = b.pl.V[i]; b.i = a;
-        const p = P[Math.max(0, a - 2)], nx = P[a + 5]; let d = Math.atan2(nx[1] - p[1], nx[0] - p[0]) - b.th; d = Math.atan2(Math.sin(d), Math.cos(d)); b.th += Math.max(-4 * DT, Math.min(4 * DT, d));
-        b.vx = b.v * Math.cos(b.th); b.vy = b.v * Math.sin(b.th);
-      });
-      if (boats.some((a, i) => boats.some((b, m) => m > i && Math.hypot(a.x - b.x, a.y - b.y) < 2.2))) hits++;
+      for (; n < to; n++) {
+        const now = n * DT - 1.5, top = order.slice(0, 3);
+        boats.forEach(b => {
+          b.tk += b.slow; b.slow = 1;
+          const P = b.path.P, i = Math.min(Math.floor(b.tk), b.pl.S.length - 1), f = Math.min(P.length - 8, b.pl.S[i] * 2), a = Math.floor(f), u = f - a;
+          b.ox *= 1 - 0.25 * DT; b.oy *= 1 - 0.25 * DT; b.hit = Math.max(0, b.hit - DT);
+          b.x = P[a][0] + (P[a + 1][0] - P[a][0]) * u + b.ox; b.y = P[a][1] + (P[a + 1][1] - P[a][1]) * u + b.oy; b.v = b.pl.V[i]; b.i = a;
+          const p = P[Math.max(0, a - 2)], nx = P[a + 5]; let d = Math.atan2(nx[1] - p[1], nx[0] - p[0]) - b.th; d = Math.atan2(Math.sin(d), Math.cos(d)); b.th += Math.max(-4 * DT, Math.min(4 * DT, d));
+          b.vx = b.v * Math.cos(b.th); b.vy = b.v * Math.sin(b.th);
+        });
+        // 間隔を保つ:近づきすぎたら、着順が下の艇が離れて少し減速する
+        for (let i = 0; i < 6; i++) for (let m = i + 1; m < 6; m++) {
+          const A = boats[i], B = boats[m], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.1;
+          if (d >= 6) continue;
+          const low = order.indexOf(A.c) > order.indexOf(B.c) ? A : B, sg = low === B ? 1 : -1, push = (6 - d) * 3.5 * DT;
+          const nx = -Math.sin(low.th), ny = Math.cos(low.th), side = (sg * (dx * nx + dy * ny) >= 0 ? 1 : -1) * push;   // 横へ離れる(前後の順は変えない)
+          low.ox += nx * side; low.oy += ny * side; low.x += nx * side; low.y += ny * side;
+          if (d < 4) { if (top.indexOf(low.c) < 0) low.slow = 0.75; A.hit = B.hit = 0.4; }
+        }
+        if (!bumped && now >= bumpAt) {
+          let best = null;
+          boats.forEach(v => { if (top.indexOf(v.c) < 0) boats.forEach(h => { const d = Math.hypot(v.x - h.x, v.y - h.y); if (h !== v && d < 11 && (!best || d < best.d)) best = { v, h, d }; }); });
+          if (best) bumped = { ...best, until: now + 0.5 };
+        }
+        if (bumped && now < bumped.until) { const { v, h } = bumped, d = Math.hypot(v.x - h.x, v.y - h.y) || 1; v.ox += (v.x - h.x) / d * 9 * DT; v.oy += (v.y - h.y) / d * 9 * DT; v.slow = 0.5; v.hit = h.hit = 0.4; }
+      }
+      if (boats.some((a, i) => boats.some((b, m) => m > i && Math.hypot(a.x - b.x, a.y - b.y) < 2.5))) hits++;
       if (T >= end) { done = true; res = { win: order[0], lab: ['逃げ', '差し', 'まくり', 'まくり差し'][k], order: order.slice(), ok: true }; }
     } };
   }
