@@ -187,7 +187,7 @@ const SIM = (() => {
     const head = sc.pred || [j], order = head.concat([1, 2, 3, 4, 5, 6].filter(c => head.indexOf(c) < 0).sort((a, b) => pw[b - 1] - pw[a - 1]));
     const boats = [1, 2, 3, 4, 5, 6].map(c => {
       const [r0, r1, vt] = R[c], path = mkPath(laneY(c), r0, r1, 0.3, c === j && k === 1 ? 30 : 14), st = sc.sts[c - 1];
-      return { c, st, path, vt: vt * wave, x: XS + 17 * (-1.5 - st), y: laneY(c), th: 0, v: 17, wake: 0, hit: 0 };
+      return { c, st, path, vt: vt * wave, x: XS + 17 * (-1.5 - st), y: laneY(c), th: 0, v: 17, wake: 0, hit: 0, trail: [], i: Math.floor((XS + 17 * (-1.5 - st) - X0) * 2) };
     });
     boats.state = {}; boats.forEach(b => boats.state[b.c] = R[b.c][3]);
     const plan = (b, q) => {      // q が大きいほど遅い(直線の速さ→入りの遅れの順に調整)
@@ -209,7 +209,7 @@ const SIM = (() => {
       if (done) return; T += dt; const to = Math.round((T + 1.5) / DT);
       for (; n < to; n++) boats.forEach(b => {
         const P = b.path.P, i = Math.min(n, b.pl.S.length - 1), f = Math.min(P.length - 8, b.pl.S[i] * 2), a = Math.floor(f), u = f - a;
-        b.x = P[a][0] + (P[a + 1][0] - P[a][0]) * u; b.y = P[a][1] + (P[a + 1][1] - P[a][1]) * u; b.v = b.pl.V[i];
+        b.x = P[a][0] + (P[a + 1][0] - P[a][0]) * u; b.y = P[a][1] + (P[a + 1][1] - P[a][1]) * u; b.v = b.pl.V[i]; b.i = a;
         const p = P[Math.max(0, a - 2)], nx = P[a + 5]; let d = Math.atan2(nx[1] - p[1], nx[0] - p[0]) - b.th; d = Math.atan2(Math.sin(d), Math.cos(d)); b.th += Math.max(-4 * DT, Math.min(4 * DT, d));
         b.vx = b.v * Math.cos(b.th); b.vy = b.v * Math.sin(b.th);
       });
