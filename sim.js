@@ -173,10 +173,10 @@ const SIM = (() => {
     const k = sc.k === 4 ? 0 : sc.k, j = k === 0 ? 1 : sc.j, R = {}; let out = 0;
     for (let c = 1; c <= 6; c++) {
       let v;
-      if (k === 0) v = c === 1 ? [6, 6, 14, 'N'] : c === 2 ? [4.5, 4.5, 10, 'D'] : [10 + 3.5 * (c - 3), 10 + 3.5 * (c - 3), 17, 'T'];
-      else if (k === 1) v = c === j ? [4.8, 3.8, 9, 'D'] : c === 1 ? [8, 11, 13.5, 'N'] : [12.5 + 3.5 * out, 12.5 + 3.5 * out++, 17, 'T'];
-      else if (k === 2) v = c === j ? [15, 15, 20.5, 'T'] : c < j ? [6 + 3 * (c - 1), 6 + 3 * (c - 1), 11, 'D'] : [18.5 + 3.5 * out, 18.5 + 3.5 * out++, 17, 'T'];
-      else { const a = 10.5 + 3 * (j - 2); v = c === j ? [a, 3.8, 12.5, 'D'] : c < j ? [7.5 + 3 * (c - 1), 8.5 + 3 * (c - 1), 12, 'D'] : [a + 3.5 + 3.5 * out, a + 3.5 + 3.5 * out++, 17, 'T']; }
+      if (k === 0) v = c === 1 ? [9.5, 9.5, 14, 'N'] : c === 2 ? [4.5, 4.5, 10, 'D'] : [10 + 3.5 * (c - 3), 10 + 3.5 * (c - 3), 15, 'T'];
+      else if (k === 1) v = c === j ? [4.8, 3.8, 9, 'D'] : c === 1 ? [8, 11, 13.5, 'N'] : [12.5 + 3.5 * out, 12.5 + 3.5 * out++, 15, 'T'];
+      else if (k === 2) v = c === j ? [15, 15, 20.5, 'T'] : c < j ? [6 + 3 * (c - 1), 6 + 3 * (c - 1), 11, 'D'] : [18.5 + 3.5 * out, 18.5 + 3.5 * out++, 15, 'T'];
+      else { const a = 10.5 + 3 * (j - 2); v = c === j ? [a, 3.8, 12.5, 'D'] : c < j ? [7.5 + 3 * (c - 1), 8.5 + 3 * (c - 1), 12, 'D'] : [a + 3.5 + 3.5 * out, a + 3.5 + 3.5 * out++, 15, 'T']; }
       R[c] = v;
     }
     return { R, k, j };
@@ -185,11 +185,12 @@ const SIM = (() => {
     const DT = 1 / 60, X0 = XS - 40, { R, k, j } = roles(sc), wave = 1 - 0.012 * (wx ? wx.wave : 0);
     const pw = (window_() && window_().w) || race.b.map(b => b[3].reduce((a, p) => a + p, 0));
     const head = sc.pred || [j], order = head.concat([1, 2, 3, 4, 5, 6].filter(c => head.indexOf(c) < 0).sort((a, b) => pw[b - 1] - pw[a - 1]));
+    [order[1], order[2]].forEach((c, n) => { if (c === j && k) return; if (c === 1 && k === 0) return; R[c] = n ? [7.5, 7, 11.5, 'D'] : [5, 4.2, 10.5, 'D']; });
     const boats = [1, 2, 3, 4, 5, 6].map(c => {
-      let [r0, r1, vt] = R[c]; const lim = laneY(c) - (c === j && k ? 17 : 8);   // 一度に内へ寄せられる幅の上限
-      if (r0 < lim) { r1 = Math.max(r1, c === j && k ? r1 : lim); r0 = lim; }
+      let [r0, r1, vt] = R[c]; const inside = order.indexOf(c) < 3, lim = laneY(c) - (inside ? 17 : 8);   // 一度に内へ寄せられる幅の上限
+      if (r0 < lim) { r1 = inside ? r1 : Math.max(r1, lim); r0 = lim; }
       const path = mkPath(laneY(c), r0, r1, 0.3, c === j && k === 1 ? 30 : 14), st = sc.sts[c - 1];
-      return { c, st, path, vt: vt * wave, x: XS + 17 * (-1.5 - st), y: laneY(c), th: 0, v: 17, wake: 0, hit: 0, trail: [], i: Math.floor((XS + 17 * (-1.5 - st) - X0) * 2) };
+      return { c, st, path, slowTurn: R[c][3] === 'D', vt: vt * wave, x: XS + 17 * (-1.5 - st), y: laneY(c), th: 0, v: 17, wake: 0, hit: 0, trail: [], i: Math.floor((XS + 17 * (-1.5 - st) - X0) * 2) };
     });
     boats.state = {}; boats.forEach(b => { boats.state[b.c] = R[b.c][3]; b.ox = 0; b.oy = 0; b.tk = 0; b.slow = 1; });
     // たまに、隣の艇を弾く乱暴な選手がいる(弾かれるのは4着以下の艇)
@@ -198,34 +199,39 @@ const SIM = (() => {
       const P = b.path, end = (P.arc1 + 120) * 0.5, vout = 22.5 - 6.5 * Math.min(q, 1), boost = 1 + Math.max(-q, 0) * 0.25, lag = Math.max(q - 1, 0) * 0.4;
       let s = b.x - X0, v = 17, t = -1.5; const S = [s], V = [v];
       while (s < end && t < 30) {
-        const i = Math.floor(s * 2); let turn = false; for (let m = i; m < i + 20 && m <= P.arc1; m++) if (P.R[m] < 90) { turn = true; break; }
+        const i = Math.floor(s * 2); let turn = false; for (let m = i; m < i + (b.slowTurn ? 50 : 20) && m <= P.arc1; m++) if (P.R[m] < 90) { turn = true; break; }
         const after = i > P.arc0 + (P.arc1 - P.arc0) * 0.6;
         let tg = turn ? Math.min(20.5, b.vt * boost) : i > P.arc1 ? vout : 21 * (1 - lag); if (t < 0) tg = 17;
         v += Math.max(-12 * DT, Math.min((after ? 5 : 6) * DT, tg - v)); s += v * DT; t += DT; S.push(s); V.push(v);
       }
       return { S, V, fin: t };
     };
-    const base = plan(boats[order[0] - 1], 0).fin;   // 勝つ艇は役割どおりの速さのまま。ほかの艇を合わせる
-    order.forEach((c, n) => { const b = boats[c - 1]; let lo = n ? -1.6 : 0, hi = n ? 3 : 0; for (let i = 0; i < 16; i++) { const q = (lo + hi) / 2; if (plan(b, q).fin < base + 0.25 * n) lo = q; else hi = q; } b.pl = plan(b, (lo + hi) / 2); });
-    const end = boats[order[0] - 1].pl.fin;
+    boats.forEach(b => { b.pl = plan(b, 0); });
+    const end = boats[order[0] - 1].pl.fin, I0 = 90, span = end / DT;
+    order.forEach((c, n) => {      // n着の艇は、1着の艇がゴールした瞬間に 5.5m×n 後ろにいる
+      const b = boats[c - 1], S = b.pl.S, goal = (b.path.arc1 + 120) * 0.5 - 5.5 * n; let i = 0; while (i < S.length - 1 && S[i] < goal) i++;
+      b.extra = n ? i - I0 - span : 0;
+    });
     let T = -1.5, n = 0, done = false, res = null, hits = 0;
     return { boats, sc, T: () => T, hits: () => hits, done: () => done, res: () => res, tick(dt) {
       if (done) return; T += dt; const to = Math.round((T + 1.5) / DT);
       for (; n < to; n++) {
         const now = n * DT - 1.5, top = order.slice(0, 3);
         boats.forEach(b => {
-          b.tk += b.slow; b.slow = 1;
+          const u0 = Math.max(0, Math.min(1, now / end)), rate = 1 + b.extra / span * 6 * u0 * (1 - u0);
+          b.tk = now < 0 ? n : I0 + now / DT + b.extra * u0 * u0 * (3 - 2 * u0) - (b.lost || 0); if (b.slow < 1) b.lost = (b.lost || 0) + (1 - b.slow); b.slow = 1;
           const P = b.path.P, i = Math.min(Math.floor(b.tk), b.pl.S.length - 1), f = Math.min(P.length - 8, b.pl.S[i] * 2), a = Math.floor(f), u = f - a;
           b.ox *= 1 - 0.25 * DT; b.oy *= 1 - 0.25 * DT; b.hit = Math.max(0, b.hit - DT);
-          b.x = P[a][0] + (P[a + 1][0] - P[a][0]) * u + b.ox; b.y = P[a][1] + (P[a + 1][1] - P[a][1]) * u + b.oy; b.v = b.pl.V[i]; b.i = a;
-          const p = P[Math.max(0, a - 2)], nx = P[a + 5]; let d = Math.atan2(nx[1] - p[1], nx[0] - p[0]) - b.th; d = Math.atan2(Math.sin(d), Math.cos(d)); b.th += Math.max(-4 * DT, Math.min(4 * DT, d));
+          b.x = P[a][0] + (P[a + 1][0] - P[a][0]) * u + b.ox; b.y = P[a][1] + (P[a + 1][1] - P[a][1]) * u + b.oy; b.v = b.pl.V[i] * rate; b.i = a;
+          const p = P[Math.max(0, a - 2)], nx = P[a + 5]; let d = Math.atan2(nx[1] - p[1], nx[0] - p[0]) - b.th; if (k === 2 && b.c === j && i > 0 && a > b.path.arc0 && a < b.path.arc1) { const t0 = Math.atan2(nx[1] - p[1], nx[0] - p[0]), inward = Math.sin(Math.atan2(-P[a][1], -P[a][0]) - t0); d += Math.sign(inward) * 0.45; }
+          d = Math.atan2(Math.sin(d), Math.cos(d)); b.th += Math.max(-4 * DT, Math.min(4 * DT, d));
           b.vx = b.v * Math.cos(b.th); b.vy = b.v * Math.sin(b.th);
         });
         // 間隔を保つ:近づきすぎたら、着順が下の艇が離れて少し減速する
         for (let i = 0; i < 6; i++) for (let m = i + 1; m < 6; m++) {
           const A = boats[i], B = boats[m], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 0.1;
           if (d >= 6) continue;
-          const low = order.indexOf(A.c) > order.indexOf(B.c) ? A : B, sg = low === B ? 1 : -1, push = (6 - d) * 3.5 * DT;
+          const low = order.indexOf(A.c) > order.indexOf(B.c) ? A : B, sg = low === B ? 1 : -1, push = (6 - d) * 7 * DT;
           const nx = -Math.sin(low.th), ny = Math.cos(low.th), side = (sg * (dx * nx + dy * ny) >= 0 ? 1 : -1) * push;   // 横へ離れる(前後の順は変えない)
           low.ox += nx * side; low.oy += ny * side; low.x += nx * side; low.y += ny * side;
           if (d < 4) { if (top.indexOf(low.c) < 0) low.slow = 0.75; A.hit = B.hit = 0.4; }
@@ -238,7 +244,7 @@ const SIM = (() => {
         if (bumped && now < bumped.until) { const { v, h } = bumped, d = Math.hypot(v.x - h.x, v.y - h.y) || 1; v.ox += (v.x - h.x) / d * 9 * DT; v.oy += (v.y - h.y) / d * 9 * DT; v.slow = 0.5; v.hit = h.hit = 0.4; }
       }
       if (boats.some((a, i) => boats.some((b, m) => m > i && Math.hypot(a.x - b.x, a.y - b.y) < 2.5))) hits++;
-      if (T >= end) { done = true; res = { win: order[0], lab: ['逃げ', '差し', 'まくり', 'まくり差し'][k], order: order.slice(), ok: true }; }
+      if (T >= end) { done = true; order.splice(3, 3, ...boats.slice().sort((p, q) => p.x - q.x).map(b => b.c).filter(c => order.indexOf(c) > 2)); res = { win: order[0], lab: ['逃げ', '差し', 'まくり', 'まくり差し'][k], order: order.slice(), ok: true }; }
     } };
   }
   const window_ = () => (typeof window !== 'undefined' ? window.BI_PRED : null);
